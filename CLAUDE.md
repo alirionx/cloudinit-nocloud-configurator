@@ -102,6 +102,7 @@ Kubernetes (see `deploy/README.md`):
 helm lint deploy/helm/cloudinit-nocloud-configurator --strict
 deploy/generate-manifests.sh           # regenerate deploy/k8s after every chart change (DEP-007)
 deploy/generate-manifests.sh --check   # verify deploy/k8s is up to date
+deploy/check-chart-version.sh          # chart changed since tag chart-v<version>? then bump version (DEP-014)
 scripts/kind-test.sh                   # all variants in a throwaway kind cluster (needs kind, helm, kubectl)
 ```
 

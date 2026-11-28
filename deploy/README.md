@@ -224,6 +224,11 @@ in the registry yet, it pushes the chart to `oci://ghcr.io/alirionx/charts/cloud
 (tag = chart version). Both targets are checked separately. To publish chart changes, bump
 `version` in `Chart.yaml` (semantic versioning) in the same commit.
 
+`deploy/check-chart-version.sh` (run by `helm.yml` on every push and pull request, and by the
+release workflow) fails if the chart directory differs from the tag `chart-v<version>`, i.e. a
+released version was changed without a bump (DEP-014). Run it locally before pushing chart
+changes; it needs the tags (`git fetch --tags`).
+
 The OCI package starts private: set its visibility to public once in the GitHub package settings
 (`charts/cloudinit-nocloud-configurator`), like the container image.
 
