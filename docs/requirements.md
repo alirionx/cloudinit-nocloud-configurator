@@ -1,7 +1,7 @@
 # Requirements Specification: cloudinit-nocloud-configurator
 
 > **Status:** MVP implemented (steps 1–8)
-> **Version:** 0.25
+> **Version:** 0.26
 > **Last updated:** 2026-11-28
 > **Owner:** Daniel Quilitzsch
 
@@ -26,6 +26,7 @@
 | 0.13    | 2026-10-15 | App name set: cloudinit-nocloud-configurator | Claude |
 | 0.14    | 2026-10-15 | OQ-09 decided: Debian as target OS of the VMs; FR-007, FR-010, assumptions and R-06 updated | Claude |
 | 0.15    | 2026-10-15 | Problem statement (1.2) refined; NFR-015/NFR-016 on established, actively maintained open-source libraries added (criteria in 8.5); R-08 added; `genisoimage` removed | Claude |
+| 0.26    | 2026-11-28 | OQ-06 revised by the product owner: optional login with username and password, no roles. Added and implemented: login and sessions (FR-017), user management (FR-018), initial user and switch (FR-019), UI-03, UI-04, NFR-018, NFR-019, DS-009, DEP-012, section 8.6, R-11; out of scope, assumptions, data model, NFR-012 and R-03 updated | Claude |
 | 0.25    | 2026-11-28 | DEP-011 added: the released Helm chart is also pushed as OCI artifact to ghcr.io (`oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator`) | Claude |
 | 0.24    | 2026-10-16 | DEP-001 changed by the product owner: plain manifests in two variants (TinyDB, CouchDB); CouchDB variant uses a pre-created Secret; generated manifests no longer carry Helm labels | Daniel Quilitzsch |
 | 0.23    | 2026-10-15 | FR-016 changed by the product owner: dark theme is the default; visual refresh (sidebar navigation, teal/salmon accents, rounded cards, font Inter) in 7.2 | Daniel Quilitzsch |
@@ -66,7 +67,7 @@ The following is explicitly **not** part of the current version:
 - cloud-init datasources other than NoCloud (e.g. ConfigDrive, EC2, Azure) – _permanently, decided in OQ-01_
 - Building complete operating system images with embedded configuration – _decided in OQ-02_
 - Storing or archiving generated images – _decided in OQ-04_
-- User management, login and permission model – _for now, decided in OQ-06_
+- Roles and permissions, configurations owned by individual users, single sign-on (OIDC, LDAP) – _decided in OQ-06 (v0.26); login with username and password: FR-017 to FR-019_
 - Languages other than English (UI, API, documentation) – _decided in NFR-014_
 
 ---
@@ -368,6 +369,77 @@ The following is explicitly **not** part of the current version:
   - [x] Given either theme, when I check text and controls, then contrast meets WCAG 2.1 AA (NFR-013).
 - **Dependencies:** –
 
+### 4.6 Access
+
+All logged-in users are equal: there are no roles, and every user sees and edits all configurations (OQ-06, v0.26).
+
+#### FR-017: Login with username and password
+- **Priority:** Should
+- **Status:** Implemented (v0.26)
+- **User story:** As an operator, I want the app to require a login so that configurations with credentials (R-03) are not readable by everyone with network access.
+- **Description:**
+  - While authentication is enabled (`AUTH_ENABLED`, FR-019), every API endpoint under `/api/` requires a valid session, except `POST /api/auth/login` and `GET /api/auth/session`. Without one, the API answers HTTP 401 `{"detail": "Not authenticated."}`. Health endpoints (`/healthz`, `/readyz`), the static frontend files, `/docs` and `/openapi.json` stay public (the frontend must load to show the login page; the API description contains no data).
+  - **Login page** (UI-03): username and password. `POST /api/auth/login` with `{"username", "password"}` returns HTTP 204 and sets the session cookie. Wrong credentials return HTTP 401 with the same message for an unknown user and a wrong password (`"Invalid username or password."`); the response time does not reveal whether the user exists. Usernames are compared case-insensitively (stored in lowercase).
+  - **Session cookie** `cnc_session`: random token (256 bit), `HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` unless `AUTH_COOKIE_SECURE=false`, `Max-Age` = maximum session lifetime. `SameSite=Strict` protects the state-changing endpoints against cross-site requests (CSRF). The cookie also authenticates the plain download link of FR-003.
+  - **Sessions** are stored in the datastore (DS-009), so they work with several replicas and can be revoked. Only a hash (SHA-256) of the token is stored. A session expires after `AUTH_SESSION_IDLE_HOURS` without requests (default 12) and at the latest `AUTH_SESSION_MAX_HOURS` after login (default 168 = 7 days). The last activity is written at most every 5 minutes. Expired sessions are removed on the next login of any user.
+  - **Logout:** `POST /api/auth/logout` deletes the session in the datastore and the cookie (HTTP 204). The navigation shows the logged-in user and a logout button.
+  - `GET /api/auth/session` returns `{"auth_enabled": bool, "username": str | null}` (no 401), so the frontend knows whether to show the login page.
+  - If a session expires while the user is working, the next API call opens a login dialog in place; after logging in, the user can repeat the action (e.g. save) without losing unsaved changes. On the first page load without a session, the frontend shows the login page and returns to the requested page after login.
+  - If the browser did not store the cookie after a successful login (e.g. plain HTTP with `Secure` cookie), the login page says so and names `AUTH_COOKIE_SECURE`.
+  - Login attempts are limited (NFR-019) and logged with username and result, never with the password (NFR-007).
+- **Acceptance criteria:**
+  - [x] Given authentication is enabled and I am not logged in, when I call `GET /api/configurations`, then I get HTTP 401.
+  - [x] Given authentication is enabled and I am not logged in, when I call `/healthz`, `/readyz` or open the start page, then they answer normally (the start page shows the login page).
+  - [x] Given a user `alice`, when I log in with the correct password, then I get HTTP 204 and a cookie `cnc_session` with `HttpOnly` and `SameSite=Strict`, and subsequent API calls with this cookie succeed.
+  - [x] Given a user `alice`, when I log in as `ALICE`, then the login succeeds.
+  - [x] Given a wrong password or an unknown user, when I log in, then I get HTTP 401 with the same message in both cases.
+  - [x] Given I am logged in, when I log out, then the old cookie value no longer grants access (HTTP 401).
+  - [x] Given a session without requests for longer than the idle timeout, or older than the maximum lifetime, when I call the API with it, then I get HTTP 401.
+  - [x] Given a session, when I look into the datastore, then the session token itself is not stored.
+  - [x] Given I have unsaved changes and my session expired, when I save, then a login dialog appears, and after logging in I can save my changes.
+  - [x] Given I open a deep link (e.g. a configuration) without a session, when I log in, then the requested page is shown.
+- **Clarifications (v0.26):** After the login dialog, the failed request is **repeated automatically** once (e.g. the save goes through), so the user does not need to repeat it; concurrent requests wait for the same dialog. Before the download link (FR-003), the frontend checks the session and asks for a login if needed. While authentication is disabled, `POST /api/auth/login` returns HTTP 404; `POST /api/auth/logout` always returns HTTP 204. Implemented in `backend/app/auth/`, `backend/app/api/auth.py`, `frontend/src/composables/auth.ts`.
+- **Dependencies:** FR-018, FR-019, DS-009, NFR-018, NFR-019
+
+#### FR-018: Manage users
+- **Priority:** Should
+- **Status:** Implemented (v0.26)
+- **User story:** As a logged-in user, I want to add and remove users and set passwords so that access can be managed without redeploying the app.
+- **Description:**
+  - **User list** (UI-04): all users with username and creation date; actions: add user, set password, delete.
+  - **Add:** username and password. Username: 1 to 64 characters, lowercase letters, digits, `.`, `_`, `-`, starting with a letter or digit (input is converted to lowercase). Passwords: 12 to 1024 characters, no further composition rules. An existing username returns HTTP 409.
+  - **Set password:** every user can set the password of every user, including their own (no roles, OQ-06). The current password is not asked for. All sessions of that user are ended, except the session making the change.
+  - **Delete:** after confirmation; all sessions of the deleted user are ended. A user cannot delete themselves (HTTP 409), so at least one user always remains.
+  - Passwords are write-only: the API never returns password hashes (NFR-018).
+  - REST API: `GET /api/users`, `POST /api/users`, `PUT /api/users/{username}/password`, `DELETE /api/users/{username}`. While authentication is disabled, these endpoints return HTTP 404 and the navigation hides the user list.
+- **Acceptance criteria:**
+  - [x] Given I am logged in, when I add user `bob` with a valid password, then `bob` appears in the list and can log in.
+  - [x] Given user `bob` exists, when I add `bob` (or `BOB`) again, then I get HTTP 409.
+  - [x] Given an invalid username or a password shorter than 12 characters, when I add the user, then I get HTTP 422 with a field error.
+  - [x] Given `bob` is logged in, when I set a new password for `bob`, then `bob`'s existing sessions no longer work and `bob` can log in with the new password only.
+  - [x] Given `bob` is logged in, when I delete `bob`, then `bob`'s sessions no longer work and `bob` cannot log in.
+  - [x] Given I am logged in as `alice`, when I try to delete `alice`, then I get HTTP 409 and the user remains.
+  - [x] Given any user endpoint, when I look at the response, then it contains no password hash.
+- **Clarifications (v0.26):** In the URL, usernames are only normalized, not validated: an invalid name does not exist (HTTP 404). Responses contain `username`, `created_at` and `modified_at`. The UI asks for the new password twice.
+- **Dependencies:** FR-017, DS-009, NFR-018
+
+#### FR-019: Initial user and switching authentication off
+- **Priority:** Should
+- **Status:** Implemented (v0.26)
+- **User story:** As an operator, I want to define the first user at deployment time, and to switch the login off when an upstream proxy already authenticates, so that the app is usable right after installation in both setups.
+- **Description:**
+  - `AUTH_ENABLED` (default `true`) switches authentication on. With `false`, the app behaves as before v0.26 (no login, all endpoints open, protection upstream, DEP-006); a warning is logged at startup.
+  - **Initial user:** `AUTH_INITIAL_USERNAME` (default `admin`) and `AUTH_INITIAL_PASSWORD` (from a Secret, DEP-012). The initial user is created only while **no user exists at all**: on the first login attempt with that username (the datastore may not be reachable at startup, DS-005/DS-006). Changing the variables later does not change existing users or passwords. If all users were deleted (e.g. concurrently), the initial user is created again on the next login.
+  - An `AUTH_INITIAL_PASSWORD` that violates the password rules of FR-018, or an invalid `AUTH_INITIAL_USERNAME`, aborts startup with a clear error (as DS-004).
+  - If no user exists and no `AUTH_INITIAL_PASSWORD` is set, nobody can log in: a warning is logged at startup, and the login answers HTTP 401 with the message `"No users exist. Set AUTH_INITIAL_PASSWORD to create the first user."`.
+- **Acceptance criteria:**
+  - [x] Given no users and `AUTH_INITIAL_PASSWORD` set, when I log in with `AUTH_INITIAL_USERNAME` and that password, then the login succeeds and the user exists afterwards.
+  - [x] Given the initial user exists and changed their password, when the app restarts with the old `AUTH_INITIAL_PASSWORD`, then only the new password works.
+  - [x] Given `AUTH_INITIAL_PASSWORD` with fewer than 12 characters, when the app starts, then it stops with an error naming the variable.
+  - [x] Given `AUTH_ENABLED=false`, when I call `GET /api/configurations` without a cookie, then it succeeds, `GET /api/auth/session` returns `auth_enabled: false`, and the frontend shows neither login nor user list.
+  - [x] Given no users and no `AUTH_INITIAL_PASSWORD`, when I log in, then I get HTTP 401 with the message about `AUTH_INITIAL_PASSWORD`.
+- **Dependencies:** FR-017, FR-018, DEP-012
+
 ---
 
 ## 5. Non-functional Requirements
@@ -385,12 +457,14 @@ The following is explicitly **not** part of the current version:
 | NFR-009 | Maintainability | Datastore access goes through an abstraction layer (repository pattern). Business logic does not know any concrete DB backend. See section 8.3. | Must |
 | NFR-010 | Maintainability | The REST API is documented via OpenAPI (provided automatically by FastAPI). | Must |
 | NFR-011 | Performance | _Default set by Claude:_ Generating a seed image for a typical configuration (< 1 MB of content) takes < 2 s server-side; the preview endpoint responds in < 300 ms (p95). | Should |
-| NFR-012 | Data protection | _Default set by Claude:_ The app stores no personal data beyond the configurations themselves, uses no tracking or telemetry and loads no assets from external CDNs. Deleted configurations are removed permanently. | Must |
+| NFR-012 | Data protection | _Default set by Claude:_ The app stores no personal data beyond the configurations themselves (and, with authentication, usernames, password hashes and sessions, FR-017 to FR-019), uses no tracking or telemetry and loads no assets from external CDNs. Deleted configurations are removed permanently. | Must |
 | NFR-013 | Usability | _Default set by Claude:_ Desktop-first, fully usable from 1024 px width; all functions operable by keyboard; contrast meets WCAG 2.1 AA in both themes; each form section has a short help text with a link to the matching cloud-init documentation. | Should |
 | NFR-014 | Language | **English only:** UI, API messages, logs, documentation and code comments are in English. No localization framework is required. | Must |
 | NFR-015 | Maintainability | Only **established open-source libraries and tools** that are **actively maintained by their community** are used. Criteria and checks: see section 8.5. | Must |
 | NFR-016 | Maintainability | Dependencies are pinned (lock files), updated automatically (e.g. Renovate or Dependabot) and scanned for known vulnerabilities in CI. | Should |
 | NFR-017 | Licensing | The app is released under the **MIT license**; the repository contains a `LICENSE` file. | Must |
+| NFR-018 | Security | Passwords of app users (FR-017 to FR-019) are stored only as salted **scrypt** hashes (Python standard library `hashlib.scrypt`, N=2^15, r=8, p=1, 16-byte salt; no additional dependency, LIB-001 to LIB-006) and compared in constant time. Hashing runs outside the event loop. Hashes are never returned by the API or logged. _Not to be confused with the SHA-512-crypt hashes for VM users (FR-010), whose format is dictated by the target OS._ _Implemented (v0.26): `backend/app/auth/passwords.py`._ | Should |
+| NFR-019 | Security | Login attempts are limited: after 5 failed attempts for a username within 5 minutes, further attempts for that username are rejected with HTTP 429 (`Retry-After`) for 5 minutes, even with the correct password. Counted per app process (R-11); the bookkeeping is bounded in memory. _Implemented (v0.26): `backend/app/auth/limiter.py`._ | Should |
 
 ---
 
@@ -399,6 +473,8 @@ The following is explicitly **not** part of the current version:
 | Entity | Description | Key attributes | Relations |
 |--------|-------------|----------------|-----------|
 | Configuration | A saved NoCloud configuration, structured according to the Pydantic model (FR-004) | ID (UUID), name, basics, network, packages, files, bootcmd, runcmd, users, groups, SSH, disks, additional settings (FR-014), revision, created/modified timestamps | – |
+| User | An app user (FR-018); not to be confused with the VM users of a configuration (FR-010) | ID (UUIDv5 of the username, DS-009), username, password hash (NFR-018), created/modified timestamps | has sessions |
+| Session | A login session (FR-017) | ID (derived from the SHA-256 hash of the token, the token itself is not stored), username, created timestamp (login), modified timestamp (last activity) | belongs to a user |
 
 _The structured model is stored, not the rendered YAML. The YAML is generated from it for preview and download._
 
@@ -413,6 +489,8 @@ _Generated images are not a persistent entity; they are created on every downloa
 |-------|--------|---------|----------------------|
 | UI-01 | Configuration editor | Form with collapsible sections (top) and live YAML preview with tabs (bottom), switchable to YAML editing; save button; download button with format selection | FR-002 to FR-014 |
 | UI-02 | Configuration list | Start page: list of saved configurations with search, sorting and actions (new, open, rename, duplicate, delete) | FR-015 |
+| UI-03 | Login | Username and password; shown without a session, and as a dialog when a session expires while working | FR-017 |
+| UI-04 | User list | Users with creation date; actions: add, set password, delete | FR-018 |
 
 ### 7.2 Design Guidelines
 - Light and dark theme with a toggle in the navigation; **dark is the default** (FR-016, v0.23).
@@ -476,6 +554,7 @@ The application supports two swappable datastore backends behind a common interf
 | DS-006 | The readiness check (`/readyz`) includes datastore availability. | Must |
 | DS-007 | Both backends are verified with **the same automated tests** against the interface (contract tests). | Must |
 | DS-008 | A Docker Compose file is provided for local development with CouchDB. _Implemented (v0.19): `compose.yaml`, settings via `.env`._ | Could |
+| DS-009 | The datastore holds three collections: configurations, users and sessions (FR-017, FR-018). TinyDB: tables in the same file, sharing one TinyDB instance and lock. CouchDB: databases `<COUCHDB_DATABASE>`, `<COUCHDB_DATABASE>_users` and `<COUCHDB_DATABASE>_sessions`, all created if missing (DS-005). The repository interface allows creating a document under a given UUID; if a document with that ID exists, a conflict error is raised. Unique usernames are enforced this way (user ID = UUIDv5 of the username), also across replicas. The contract tests (DS-007) cover this. _Implemented (v0.26): `Datastore` in `backend/app/repository/`._ | Should |
 
 ### 8.4 Kubernetes Delivery
 
@@ -499,6 +578,7 @@ There are two delivery paths (OQ-05):
 | DEP-009 | The Helm chart is published as a release artifact: on every push to `main`, if the version in `Chart.yaml` has no release yet, the chart is linted, packaged (`cloudinit-nocloud-configurator-<version>.tgz` plus SHA-256 checksum) and attached to a new GitHub release with the tag `chart-v<version>`. Chart changes that should be released require a version bump in `Chart.yaml`. The released chart keeps the image tag `main` (see R-10). _Implemented (v0.22): `.github/workflows/chart-release.yml`._ | Should |
 | DEP-010 | The container image is built on every push to `main` and published to the GitHub Container Registry as `ghcr.io/alirionx/cloudinit-nocloud-configurator:main` plus an immutable tag `sha-<commit>`. _Implemented (v0.22): `.github/workflows/docker-image.yml`._ | Should |
 | DEP-011 | Together with the GitHub release (DEP-009), the packaged chart is pushed as OCI artifact to the GitHub Container Registry: `oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator`, tag = chart version (under `charts/`, so it does not clash with the container image of DEP-010). Both targets are checked separately: a chart version that already has a GitHub release but is missing in the registry is pushed without a version bump. Installation: `helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version <version>`. The package has to be set to public once in the GitHub package settings. _Implemented (v0.25): `.github/workflows/chart-release.yml`._ | Should |
+| DEP-012 | Authentication in all delivery paths (FR-017 to FR-019, section 8.6). **Helm:** values `auth.enabled` (default `true`), `auth.initialUsername` (default `admin`), `auth.existingSecret` (key `auth.passwordKey`, default `password`), `auth.cookieSecure` (default `true`), `auth.sessionIdleHours`, `auth.sessionMaxHours`. Without `existingSecret`, the chart generates a Secret `<fullname>-auth` with a random initial password that stays stable across upgrades (like DEP-003); `NOTES.txt` shows how to read it, and warns if an Ingress without TLS is combined with `auth.cookieSecure=true`. **Plain manifests** (DEP-001): both variants contain no password and reference a Secret `cloudinit-nocloud-configurator-auth` that is created beforehand (documented command). **Docker Compose** (DS-008): `AUTH_INITIAL_USERNAME`/`AUTH_INITIAL_PASSWORD`/`AUTH_COOKIE_SECURE` from `.env` with documented defaults. **Scripts** (`smoke-test.sh`, `kind-test.sh`, `boot-test.sh`) log in before calling the API; `boot-test.sh` takes `APP_USER`/`APP_PASSWORD`. _Implemented (v0.26); chart version 0.2.0._ | Should |
 
 ### 8.5 Selection of Libraries and Tools
 
@@ -519,6 +599,17 @@ Every dependency (Python, JavaScript, system packages in the container) must mee
 |------------|-------------------|-----------|
 | TinyDB | LIB-003 (essentially a single maintainer) | Widely used and maintained; used only for local development and single-instance setups; encapsulated behind the repository interface (NFR-009), so it can be replaced without touching business logic. Production uses CouchDB (Apache Software Foundation). |
 
+### 8.6 Authentication (environment variables)
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `AUTH_ENABLED` | Login required (FR-017); `false` for protection by an upstream proxy (FR-019) | `true` |
+| `AUTH_INITIAL_USERNAME` | Username of the initial user (FR-019) | `admin` |
+| `AUTH_INITIAL_PASSWORD` | Password of the initial user, only used while no user exists (from a **Secret** in K8s) | – |
+| `AUTH_SESSION_IDLE_HOURS` | Session expires after this many hours without requests | `12` |
+| `AUTH_SESSION_MAX_HOURS` | Session expires at the latest this many hours after login | `168` |
+| `AUTH_COOKIE_SECURE` | Send the session cookie only via HTTPS; `false` for plain HTTP outside `localhost` | `true` |
+
 ---
 
 ## 9. Assumptions and Risks
@@ -527,20 +618,21 @@ Every dependency (Python, JavaScript, system packages in the container) must mee
 - The target VMs/images have cloud-init installed and the NoCloud datasource enabled.
 - The target OS of the VMs is Debian (current stable release, e.g. the official Debian cloud images `genericcloud`). Other distributions often work too but are not specifically supported or tested (OQ-09).
 - Generated seed images are small (a few KB to MB); generation typically takes only seconds.
-- The app runs in a trusted network or is protected by an upstream component (e.g. Ingress with Basic Auth or an OAuth2 Proxy). All users see all configurations (OQ-06).
+- The app is protected by its own login (FR-017) or, with `AUTH_ENABLED=false`, runs in a trusted network or behind an upstream component (e.g. Ingress with Basic Auth or an OAuth2 Proxy). All users see all configurations (OQ-06). The app is served via HTTPS (Ingress) whenever it is reachable outside `localhost`.
 
 ### 9.2 Risks
 | ID   | Risk | Impact | Mitigation |
 |------|------|--------|------------|
 | R-01 | Image tools require root privileges or loop devices | Not K8s-ready without privileged pods | Only use tools that create images without mounting (xorriso, mtools) |
 | R-02 | TinyDB is accidentally run with multiple replicas or workers | Data conflicts or loss | TinyDB only for dev/single instance; CouchDB for the K8s setup; warning in the startup log when TinyDB is active; Helm validation (DEP-005) |
-| R-03 | Configurations contain credentials (password hashes, SSH keys, tokens); without login, anyone with network access can read them | Security risk in case of a leak | No plain-text logging (NFR-007); do not expose the app publicly or use upstream access control (DEP-006); login can be added later (OQ-06) |
+| R-03 | Configurations contain credentials (password hashes, SSH keys, tokens); without login, anyone with network access can read them | Security risk in case of a leak | No plain-text logging (NFR-007); login enabled by default (FR-017, v0.26) or upstream access control (DEP-006); do not expose the app publicly without HTTPS |
 | R-04 | Generated images consume storage | Storage fills up | Resolved: images are not stored (OQ-04); temporary files are removed after every request |
 | R-05 | TinyDB and CouchDB behave differently | Errors only surface in production | Shared contract tests (DS-007); CouchDB setup testable locally via Docker Compose (DS-008) |
 | R-06 | Package names and commands are distribution-specific | Configuration does not work as expected on distributions other than Debian | Debian as fixed target (OQ-09); UI presets and hints aligned with Debian; acceptance test with a Debian cloud image |
 | R-07 | Manifests and Helm chart are maintained separately and drift apart | Default setup behaves differently from the chart | Generate manifests from the chart and check in CI (DEP-007) |
 | R-09 | cloud-init's JSON schema rejects valid settings (numeric `fs_setup` partitions, FR-012) | cloud-init logs a schema warning at boot although the configuration works | Known false positive filtered in the app's schema check; behavior verified by booting Debian 13 (`scripts/boot-test.sh`); revisit when cloud-init fixes its schema |
 | R-10 | Released charts (DEP-009) point to the moving image tag `main` | A chart release installs whatever `main` currently is; not reproducible, a later push can change a running setup on pod restart | For reproducible installs set `image.tag=sha-<commit>` (DEP-010); introduce versioned image tags when releases become relevant |
+| R-11 | The login limit (NFR-019) is counted per app process | With n replicas, an attacker gets up to n × 5 attempts per username and window | Acceptable for the intended scale; strong passwords (12+ characters, FR-018); an upstream rate limit (Ingress) can be added |
 | R-08 | A library in use is no longer maintained | Security issues, incompatibilities, costly migration | Selection criteria (8.5), DB abstraction (NFR-009) and regular dependency reviews (NFR-016, LIB-006) |
 
 ---
@@ -554,7 +646,7 @@ Every dependency (Python, JavaScript, system packages in the container) must mee
 | OQ-03 | Which document database? | Decided (v0.3) | TinyDB for local/dev, CouchDB for production; selected via environment variable (section 8.3). |
 | OQ-04 | Should generated images be stored (for how long?) or generated on every download? | Decided (v0.4) | Generate on the fly on every download, store nothing. Seed images are small and quick to build; the app stays stateless and needs no file storage. |
 | OQ-05 | Kubernetes delivery as plain manifests, Kustomize or Helm chart? | Decided (v0.8) | Manifests for the default setup, Helm chart for customized deployments (e.g. with CouchDB). Details in section 8.4. |
-| OQ-06 | Is user management / login required (single user, multi-user, SSO)? | Decided (v0.9) | Not for now. Access control upstream if needed (Ingress/proxy). Can be added later as a new requirement. |
+| OQ-06 | Is user management / login required (single user, multi-user, SSO)? | Decided (v0.9), revised (v0.26) | v0.9: not for now, access control upstream. **v0.26 (product owner):** optional login with username and password (FR-017 to FR-019): users managed in the UI, initial user from a Secret, sessions in the datastore, no roles, all users see all configurations, switchable via `AUTH_ENABLED` (default on). SSO and roles stay out of scope. |
 | OQ-07 | Should users be able to add YAML for cloud-init modules not covered by the form and edit the preview directly (YAML back into the form)? | Decided (v0.6) | Yes: manual YAML editing with round trip to the form, modeled on Rancher (FR-014). Unknown keys are kept as "additional settings"; no separate free-text field. |
 | OQ-08 | Which network scope: Ethernet interfaces only, or also bonds, bridges and VLANs? | Decided (v0.10) | NICs (Ethernet) and bridges. Bonds and VLANs not in the form, only via YAML editing (FR-014). |
 | OQ-09 | Which distributions run **in the target VMs** that boot the seed drive? _Not to be confused with the base image of the app container (section 8.2)._ | Decided (v0.14) | Debian. Package names, admin group (`sudo`) and UI hints follow Debian; other distributions are not specifically supported. |
@@ -568,6 +660,7 @@ Every dependency (Python, JavaScript, system packages in the container) must mee
 |---------|---------------------------|-------------|
 | MVP (v1.0) | All requirements with priority **Must**: FR-001 to FR-016; NFR-001 to NFR-005, NFR-007, NFR-009, NFR-010, NFR-012, NFR-014, NFR-015, NFR-017; DS-001, DS-002, DS-004, DS-006, DS-007; DEP-001 to DEP-005 | _not set_ |
 | v1.1 | Remaining **Should** and **Could** requirements: NFR-006, NFR-008, NFR-011, NFR-013, NFR-016; DS-003, DS-005, DS-008; DEP-006 to DEP-008 (earlier where cheap to include) | _not set_ |
+| v1.2 | Authentication: FR-017 to FR-019, NFR-018, NFR-019, DS-009, DEP-012 | _not set_ |
 
 _Note: FR-015 relies on DS-003 for conflict detection. DS-003 (and NFR-008) are implemented in the MVP (v0.17), so the 409 acceptance criterion is not deferred._
 
