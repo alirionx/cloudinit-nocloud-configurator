@@ -6,6 +6,8 @@ from typing import Literal, Self
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.auth.rules import Password, Username
+
 
 class Settings(BaseSettings):
     """Runtime configuration. Invalid values abort startup with a clear error (DS-004)."""
@@ -26,6 +28,14 @@ class Settings(BaseSettings):
     couchdb_password: SecretStr | None = None
     # CouchDB database name rules: https://docs.couchdb.org/en/stable/api/database/common.html
     couchdb_database: str = Field(default="cloudinit", pattern=r"^[a-z][a-z0-9_$()+/-]*$")
+
+    # Authentication (section 8.6, FR-017 to FR-019)
+    auth_enabled: bool = True
+    auth_initial_username: Username = "admin"
+    auth_initial_password: Password | None = None
+    auth_session_idle_hours: int = Field(default=12, ge=1)
+    auth_session_max_hours: int = Field(default=168, ge=1)
+    auth_cookie_secure: bool = True
 
     @field_validator("log_level", "datastore_backend", mode="before")
     @classmethod

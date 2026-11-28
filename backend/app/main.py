@@ -5,52 +5,56 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from app import health, images
-from app.api import configurations, defaults, parse, preview
+from app.api import auth, configurations, defaults, parse, preview, users
+from app.auth.service import AuthService
 from app.configurations.sections.users import PasswordHashingError
 from app.configurations.service import ConfigurationInvalidError
 from app.configurations.yaml_input import YamlInputError
 from app.repository import (
     ConflictError,
+    Datastore,
     DatastoreUnavailableError,
     NotFoundError,
-    Repository,
-    create_repository,
+    create_datastore,
 )
 from app.settings import Settings
 
 logger = logging.getLogger(__name__)
 
 
-def create_app(settings: Settings | None = None, repository: Repository | None = None) -> FastAPI:
-    """Build the app. `repository` overrides the one selected by the settings (tests)."""
+def create_app(settings: Settings | None = None, datastore: Datastore | None = None) -> FastAPI:
+    """Build the app. `datastore` overrides the one selected by the settings (tests)."""
     settings = settings or Settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # An unusable datastore configuration aborts startup here (DS-004).
-        repo = repository or create_repository(settings)
-        app.state.repository = repo
-        health.register_readiness_check(app, "datastore", repo.check)
+        store = datastore or create_datastore(settings)
+        app.state.datastore = store
+        app.state.repository = store.configurations
+        app.state.auth = AuthService(settings, store)
+        _log_auth_settings(settings)
+        health.register_readiness_check(app, "datastore", store.check)
         health.register_readiness_check(app, "image-tools", _check_image_tools)
         if missing := images.missing_tools():
             logger.error("Image tools missing, downloads will fail: %s", ", ".join(missing))
-        if settings.datastore_backend == "tinydb" and repository is None:
+        if settings.datastore_backend == "tinydb" and datastore is None:
             logger.warning("TinyDB datastore active: run exactly one replica and one worker (R-02)")
         try:
-            await repo.check()
+            await store.check()
         except Exception as exc:
             # Not fatal: the datastore may become available later; /readyz reports it.
             logger.warning("Datastore not ready at startup: %s", type(exc).__name__)
         try:
             yield
         finally:
-            await repo.close()
+            await store.close()
 
     # The docs are served by `_add_docs` (local assets, NFR-012); ReDoc is disabled.
     app = FastAPI(
@@ -63,16 +67,28 @@ def create_app(settings: Settings | None = None, repository: Repository | None =
     app.state.settings = settings
     app.state.readiness_checks = {}
     app.include_router(health.router)
-    app.include_router(configurations.router)
-    app.include_router(preview.router)
-    app.include_router(defaults.router)
-    app.include_router(parse.router)
+    app.include_router(auth.router)
+    # FR-017: everything else under /api/ needs a session (while AUTH_ENABLED).
+    protected = [Depends(auth.require_session)]
+    for module in (configurations, preview, defaults, parse, users):
+        app.include_router(module.router, dependencies=protected)
     _add_error_handlers(app)
     _add_docs(app, settings.static_dir)
     if settings.static_dir is not None:
         # Registered last so that API and health routes take precedence.
         _mount_frontend(app, settings.static_dir)
     return app
+
+
+def _log_auth_settings(settings: Settings) -> None:
+    if not settings.auth_enabled:
+        logger.warning(
+            "Authentication disabled (AUTH_ENABLED=false): protect the app upstream (FR-019)"
+        )
+    elif settings.auth_initial_password is None:
+        logger.warning(
+            "AUTH_INITIAL_PASSWORD is not set: if no user exists yet, nobody can log in (FR-019)"
+        )
 
 
 async def _check_image_tools() -> None:

@@ -53,7 +53,10 @@ def test_tinydb_startup_warning(tmp_path: Path, caplog):
 
 
 def test_repository_is_available_to_the_app(tmp_path: Path):
-    """DS-001: the app holds exactly one repository behind the common interface."""
+    """DS-001, DS-009: the app holds the collections behind the common interface."""
     app = create_app(Settings(tinydb_path=tmp_path / "db.json"))
     with TestClient(app):
         assert isinstance(app.state.repository, TinyDBRepository)
+        assert app.state.repository is app.state.datastore.configurations
+        assert isinstance(app.state.datastore.users, TinyDBRepository)
+        assert isinstance(app.state.datastore.sessions, TinyDBRepository)

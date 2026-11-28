@@ -17,8 +17,8 @@ from app.repository.base import (
     Document,
     NotFoundError,
     Repository,
+    check_new_document_id,
     is_valid_document_id,
-    new_document_id,
     utc_now,
 )
 
@@ -27,19 +27,25 @@ logger = logging.getLogger(__name__)
 DELETE_ATTEMPTS = 3
 
 
-class CouchDBRepository(Repository):
-    def __init__(
-        self,
-        url: str,
-        user: str,
-        password: str,
-        database: str,
-        timeout: float = 5.0,
-    ) -> None:
+class CouchDBConnection:
+    """One HTTP client for a CouchDB server; hands out a repository per database (DS-009)."""
+
+    def __init__(self, url: str, user: str, password: str, timeout: float = 5.0) -> None:
         # Credentials are sent via basic auth, never as part of the URL (NFR-007).
-        self._client = httpx2.AsyncClient(
+        self.client = httpx2.AsyncClient(
             base_url=url.rstrip("/"), auth=(user, password), timeout=timeout
         )
+
+    def repository(self, database: str) -> "CouchDBRepository":
+        return CouchDBRepository(self, database)
+
+    async def close(self) -> None:
+        await self.client.aclose()
+
+
+class CouchDBRepository(Repository):
+    def __init__(self, connection: CouchDBConnection, database: str) -> None:
+        self._client = connection.client
         self._database = database
         self._db_path = "/" + quote(database, safe="")
 
@@ -83,11 +89,14 @@ class CouchDBRepository(Repository):
         ]
         return sorted(documents, key=lambda doc: (doc.created_at, doc.id))
 
-    async def create(self, data: dict[str, Any]) -> Document:
-        document_id = new_document_id()
+    async def create(self, data: dict[str, Any], document_id: str | None = None) -> Document:
+        document_id = check_new_document_id(document_id)
         now = utc_now().isoformat()
         body = {"created_at": now, "modified_at": now, "data": data}
         response = await self._request("PUT", f"/{document_id}", json=body)
+        if response.status_code == 409:
+            # A document with this ID exists (a deleted one can be created again).
+            raise ConflictError(document_id)
         _expect(response, 201, 202)
         return _to_document({**body, "_id": document_id, "_rev": response.json()["rev"]})
 
@@ -122,9 +131,6 @@ class CouchDBRepository(Repository):
     async def check(self) -> None:
         # Also retries database creation if CouchDB was unavailable at startup.
         await self.ensure_database()
-
-    async def close(self) -> None:
-        await self._client.aclose()
 
 
 def _expect(response: httpx2.Response, *status_codes: int) -> None:

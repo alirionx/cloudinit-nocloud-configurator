@@ -11,7 +11,9 @@ from app.settings import Settings
 
 @pytest.fixture
 def client(tmp_path: Path) -> Iterator[TestClient]:
-    with TestClient(create_app(Settings(tinydb_path=tmp_path / "db.json"))) as client:
+    with TestClient(
+        create_app(Settings(auth_enabled=False, tinydb_path=tmp_path / "db.json"))
+    ) as client:
         yield client
 
 

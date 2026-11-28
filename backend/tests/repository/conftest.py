@@ -19,9 +19,9 @@ from pathlib import Path
 import httpx2
 import pytest
 
-from app.repository import Repository
-from app.repository.couchdb_repository import CouchDBRepository
-from app.repository.tinydb_repository import TinyDBRepository
+from app.repository import Datastore, Repository
+from app.repository.couchdb_repository import CouchDBConnection
+from app.repository.tinydb_repository import TinyDBFile
 
 
 @dataclass(frozen=True)
@@ -91,31 +91,48 @@ def couchdb_server() -> Iterator[CouchDBServer]:
 
 
 @pytest.fixture
-async def couchdb_repository(couchdb_server: CouchDBServer) -> AsyncIterator[CouchDBRepository]:
-    """A repository on a fresh, uniquely named database that is dropped afterwards."""
-    database = f"test_{uuid.uuid4().hex}"
-    repo = CouchDBRepository(
-        url=couchdb_server.url,
-        user=couchdb_server.user,
-        password=couchdb_server.password,
-        database=database,
+async def couchdb_datastore(couchdb_server: CouchDBServer) -> AsyncIterator[Datastore]:
+    """All collections (DS-009) on fresh, uniquely named databases dropped afterwards."""
+    prefix = f"test_{uuid.uuid4().hex}"
+    connection = CouchDBConnection(
+        url=couchdb_server.url, user=couchdb_server.user, password=couchdb_server.password
     )
-    await repo.check()
-    yield repo
-    await repo.close()
-    httpx2.delete(
-        f"{couchdb_server.url}/{database}", auth=(couchdb_server.user, couchdb_server.password)
+    names = [prefix, f"{prefix}_users", f"{prefix}_sessions"]
+    store = Datastore(
+        configurations=connection.repository(names[0]),
+        users=connection.repository(names[1]),
+        sessions=connection.repository(names[2]),
+        close=connection.close,
     )
+    await store.check()
+    yield store
+    await store.close()
+    for name in names:
+        httpx2.delete(
+            f"{couchdb_server.url}/{name}", auth=(couchdb_server.user, couchdb_server.password)
+        )
 
 
 @pytest.fixture
-async def tinydb_repository(tmp_path: Path) -> AsyncIterator[TinyDBRepository]:
-    repo = TinyDBRepository(tmp_path / "db.json")
-    yield repo
-    await repo.close()
+async def tinydb_datastore(tmp_path: Path) -> AsyncIterator[Datastore]:
+    file = TinyDBFile(tmp_path / "db.json")
+    store = Datastore(
+        configurations=file.repository("configurations"),
+        users=file.repository("users"),
+        sessions=file.repository("sessions"),
+        close=file.close,
+    )
+    yield store
+    await store.close()
 
 
 @pytest.fixture(params=["tinydb", "couchdb"])
-def repository(request: pytest.FixtureRequest) -> Repository:
+def datastore(request: pytest.FixtureRequest) -> Datastore:
     """The same contract tests run against every backend (DS-007)."""
-    return request.getfixturevalue(f"{request.param}_repository")
+    return request.getfixturevalue(f"{request.param}_datastore")
+
+
+@pytest.fixture
+def repository(datastore: Datastore) -> Repository:
+    """One collection of the datastore under test."""
+    return datastore.configurations

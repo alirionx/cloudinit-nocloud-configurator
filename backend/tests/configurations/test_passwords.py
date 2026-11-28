@@ -23,7 +23,7 @@ def db_path(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def client(db_path: Path):
-    with TestClient(create_app(Settings(tinydb_path=db_path))) as client:
+    with TestClient(create_app(Settings(auth_enabled=False, tinydb_path=db_path))) as client:
         yield client
 
 

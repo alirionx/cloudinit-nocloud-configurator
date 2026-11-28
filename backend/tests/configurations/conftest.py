@@ -13,5 +13,7 @@ SSH_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okW
 
 @pytest.fixture
 def client(tmp_path: Path) -> Iterator[TestClient]:
-    with TestClient(create_app(Settings(tinydb_path=tmp_path / "db.json"))) as client:
+    with TestClient(
+        create_app(Settings(auth_enabled=False, tinydb_path=tmp_path / "db.json"))
+    ) as client:
         yield client

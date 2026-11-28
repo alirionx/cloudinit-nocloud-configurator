@@ -6,6 +6,7 @@ it never sees a concrete datastore backend.
 
 import uuid
 from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -43,7 +44,7 @@ class Document:
 
 
 class Repository(ABC):
-    """Stores documents of one collection (the saved configurations)."""
+    """Stores documents of one collection (DS-009: configurations, users or sessions)."""
 
     @abstractmethod
     async def get(self, document_id: str) -> Document:
@@ -54,8 +55,13 @@ class Repository(ABC):
         """Return all documents, oldest first."""
 
     @abstractmethod
-    async def create(self, data: dict[str, Any]) -> Document:
-        """Store a new document under a newly generated ID."""
+    async def create(self, data: dict[str, Any], document_id: str | None = None) -> Document:
+        """Store a new document under `document_id` or a newly generated ID.
+
+        A given `document_id` must be a UUID (DS-002); if a document with this ID exists,
+        `ConflictError` is raised. This makes IDs derived from unique keys (e.g. a
+        username, DS-009) atomic, also across replicas.
+        """
 
     @abstractmethod
     async def update(self, document_id: str, data: dict[str, Any], revision: str) -> Document:
@@ -73,12 +79,34 @@ class Repository(ABC):
     async def check(self) -> None:
         """Readiness check (DS-006): raise if the datastore is not usable."""
 
-    async def close(self) -> None:  # noqa: B027 - optional hook
-        """Release resources such as connections."""
+
+@dataclass(frozen=True)
+class Datastore:
+    """The collections of the app (DS-009), backed by one datastore backend."""
+
+    configurations: Repository
+    users: Repository
+    sessions: Repository
+    close: Callable[[], Awaitable[None]]
+
+    async def check(self) -> None:
+        """Readiness check (DS-006) of all collections; also creates missing CouchDB
+        databases (DS-005)."""
+        for repository in (self.configurations, self.users, self.sessions):
+            await repository.check()
 
 
 def new_document_id() -> str:
     return str(uuid.uuid4())
+
+
+def check_new_document_id(document_id: str | None) -> str:
+    """The ID for `Repository.create`: the given UUID or a new one."""
+    if document_id is None:
+        return new_document_id()
+    if not is_valid_document_id(document_id):
+        raise ValueError("document IDs must be UUIDs in canonical form (DS-002)")
+    return document_id
 
 
 def is_valid_document_id(document_id: str) -> bool:
