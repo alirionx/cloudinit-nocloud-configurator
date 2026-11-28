@@ -1,5 +1,5 @@
-# Checks the Helm chart (DEP-008) and that the plain manifests in deploy/k8s are generated
-# from the current chart (DEP-007, R-07).
+# Checks the Helm chart (DEP-008), that the plain manifests in deploy/k8s are generated
+# from the current chart (DEP-007, R-07), and that a changed chart has a new version (DEP-014).
 name: Helm chart
 
 on:
@@ -21,6 +21,10 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v7
+        with:
+          # Full history and tags: the version check compares with the tag chart-v<version>.
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Set up Helm
         uses: azure/setup-helm@v5
@@ -44,3 +48,7 @@ jobs:
 
       - name: Generated manifests are up to date (DEP-007)
         run: deploy/generate-manifests.sh --check
+
+      # A released version must not change: chart-release.yml would not publish the changes.
+      - name: Chart version bumped (DEP-014)
+        run: deploy/check-chart-version.sh
