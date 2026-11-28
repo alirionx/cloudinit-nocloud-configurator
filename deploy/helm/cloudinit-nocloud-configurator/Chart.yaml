@@ -2,9 +2,8 @@ apiVersion: v2
 name: cloudinit-nocloud-configurator
 description: Web app to build cloud-init NoCloud seed drives (ISO / RAW / QCOW2) from a guided form with live YAML preview.
 type: application
-version: 0.2.0
+version: 0.2.1
 appVersion: "main"
-license: MIT
 home: https://github.com/alirionx/cloudinit-nocloud-configurator
 sources:
   - https://github.com/alirionx/cloudinit-nocloud-configurator
@@ -13,3 +12,6 @@ keywords:
   - nocloud
   - seed
   - iso
+# Not a Chart.yaml field (helm lint --strict with Helm 4 rejects it): as annotation instead.
+annotations:
+  artifacthub.io/license: MIT

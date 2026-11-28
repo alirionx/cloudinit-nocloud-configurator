@@ -59,7 +59,7 @@ to Helm, delete the namespace (or the resources) and install the chart.
 From ghcr.io (DEP-011), without cloning the repository:
 
 ```sh
-helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.2.0 \
+helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.2.1 \
   -n cloudinit --create-namespace
 ```
 
@@ -67,7 +67,7 @@ The same chart is attached to each GitHub release (DEP-009):
 
 ```sh
 helm install cnc \
-  https://github.com/alirionx/cloudinit-nocloud-configurator/releases/download/chart-v0.2.0/cloudinit-nocloud-configurator-0.2.0.tgz \
+  https://github.com/alirionx/cloudinit-nocloud-configurator/releases/download/chart-v0.2.1/cloudinit-nocloud-configurator-0.2.1.tgz \
   -n cloudinit --create-namespace
 ```
 

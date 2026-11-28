@@ -112,7 +112,7 @@ Helm chart from ghcr.io (also attached to each
 installed alongside and two app replicas:
 
 ```sh
-helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.2.0 \
+helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.2.1 \
   -n cloudinit --create-namespace \
   --set couchdb.enabled=true --set replicaCount=2
 ```
