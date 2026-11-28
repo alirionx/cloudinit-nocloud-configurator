@@ -5,8 +5,10 @@ import { auth } from './composables/auth'
 import { createAppVuetify } from './plugins/vuetify'
 import { createAppRouter } from './router'
 
+type State = { auth_enabled: boolean; username: string | null; kind?: string | null; oidc_label?: string | null }
+
 /** fetch stub: the session state, and empty lists for everything else. */
-function stubSession(state: { auth_enabled: boolean; username: string | null }) {
+function stubSession(state: State) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -73,6 +75,45 @@ describe('FR-019: authentication disabled', () => {
     expect(nav.textContent).toContain('Configurations')
     expect(nav.textContent).not.toContain('Users')
     expect(nav.textContent).not.toContain('Log out')
+    unmount()
+  })
+})
+
+describe('FR-020: OpenID Connect on the login page', () => {
+  it('shows the button below the local form, with the requested page as target', async () => {
+    stubSession({ auth_enabled: true, username: null, kind: null, oidc_label: 'Sign in with Keycloak' })
+    const { root, unmount } = await start('/configurations/abc')
+    await nextTick()
+    const button = [...root.querySelectorAll('a')].find((a) => a.textContent?.includes('Sign in with Keycloak'))!
+    expect(button.getAttribute('href')).toBe('/api/auth/oidc/login?redirect=%2Fconfigurations%2Fabc')
+    expect(root.querySelector('input[autocomplete="current-password"]')).not.toBeNull()
+    unmount()
+  })
+
+  it('shows no button without OpenID Connect', async () => {
+    stubSession({ auth_enabled: true, username: null, kind: null, oidc_label: null })
+    const { root, unmount } = await start('/login')
+    await nextTick()
+    expect(root.textContent).not.toContain('Sign in with')
+    unmount()
+  })
+
+  it.each([
+    ['oidc_denied', 'none of the allowed groups'],
+    ['oidc_cancelled', 'was cancelled'],
+    ['oidc_failed', 'failed'],
+  ])('explains ?error=%s', async (error, text) => {
+    stubSession({ auth_enabled: true, username: null, kind: null, oidc_label: 'SSO' })
+    const { root, unmount } = await start(`/login?error=${error}`)
+    await nextTick()
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain(text)
+    unmount()
+  })
+
+  it('marks an OIDC user in the navigation', async () => {
+    stubSession({ auth_enabled: true, username: 'alice', kind: 'oidc', oidc_label: 'SSO' })
+    const { root, unmount } = await start('/')
+    expect(root.querySelector('[aria-label="Main navigation"]')!.textContent).toContain('Signed in via OIDC')
     unmount()
   })
 })

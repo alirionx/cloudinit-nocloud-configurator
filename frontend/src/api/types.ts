@@ -202,6 +202,15 @@ export interface Defaults {
 export interface SessionState {
   auth_enabled: boolean
   username: string | null
+  /** FR-020: `local` or `oidc`; null without a session. */
+  kind: 'local' | 'oidc' | null
+  /** FR-020: text of the OpenID Connect button; null if not configured. */
+  oidc_label: string | null
+}
+
+/** FR-017, FR-020: sign out at the OpenID Connect provider too, if set. */
+export interface LogoutResponse {
+  end_session_url: string | null
 }
 
 /** FR-018: an app user (not to be confused with the VM `User` of a configuration). */

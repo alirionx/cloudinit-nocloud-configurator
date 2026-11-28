@@ -133,3 +133,47 @@ describe('FR-017: return to the requested page after login', () => {
     expect(safeRedirect(value)).toBe(expected)
   })
 })
+
+describe('FR-020: OpenID Connect', () => {
+  it('logout returns the end-session URL of the provider', async () => {
+    stubFetch({ '/api/auth/logout': [{ status: 200, body: { end_session_url: 'https://idp/logout?x=1' } }] })
+    const { logout } = await import('./auth')
+    await expect(logout()).resolves.toBe('https://idp/logout?x=1')
+    expect(auth.username).toBeNull()
+  })
+
+  it('signs in via a popup that reports back', async () => {
+    const popup = { closed: false }
+    const open = vi.fn(() => popup)
+    vi.stubGlobal('open', open)
+    stubFetch({
+      '/api/auth/session': [{ status: 200, body: { auth_enabled: true, username: 'alice', kind: 'oidc', oidc_label: 'SSO' } }],
+    })
+    const { loginWithOidcPopup, OIDC_DONE_MESSAGE } = await import('./auth')
+    const result = loginWithOidcPopup()
+    expect(open).toHaveBeenCalledWith('/api/auth/oidc/login?redirect=%2Foidc-done', 'cnc-oidc', expect.any(String))
+    // Messages from other origins are ignored.
+    window.dispatchEvent(new MessageEvent('message', { data: OIDC_DONE_MESSAGE, origin: 'https://evil.example' }))
+    window.dispatchEvent(new MessageEvent('message', { data: OIDC_DONE_MESSAGE, origin: window.location.origin }))
+    await expect(result).resolves.toBeUndefined()
+    expect(auth.kind).toBe('oidc')
+  })
+
+  it('reports a blocked popup', async () => {
+    vi.stubGlobal('open', vi.fn(() => null))
+    const { loginWithOidcPopup, POPUP_BLOCKED } = await import('./auth')
+    await expect(loginWithOidcPopup()).rejects.toThrow(POPUP_BLOCKED)
+  })
+
+  it('reports a popup closed without sign-in', async () => {
+    vi.useFakeTimers()
+    const popup = { closed: false }
+    vi.stubGlobal('open', vi.fn(() => popup))
+    const { loginWithOidcPopup, POPUP_CLOSED } = await import('./auth')
+    const result = loginWithOidcPopup()
+    popup.closed = true
+    vi.advanceTimersByTime(600)
+    await expect(result).rejects.toThrow(POPUP_CLOSED)
+    vi.useRealTimers()
+  })
+})

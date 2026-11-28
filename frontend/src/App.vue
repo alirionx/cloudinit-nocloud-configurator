@@ -47,7 +47,12 @@ function logOut() {
       <template #append>
         <v-list nav density="comfortable" class="px-3 pb-4">
           <template v-if="auth.enabled && auth.username">
-            <v-list-item :prepend-icon="UserRound" :title="auth.username" subtitle="Logged in" class="current-user" />
+            <v-list-item
+              :prepend-icon="UserRound"
+              :title="auth.username"
+              :subtitle="auth.kind === 'oidc' ? 'Signed in via OIDC' : 'Logged in'"
+              class="current-user"
+            />
             <v-list-item :prepend-icon="LogOut" title="Log out" role="button" rounded="lg" @click="logOut" />
           </template>
           <v-list-item

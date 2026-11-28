@@ -1,6 +1,7 @@
 // Thin wrapper around the REST API (FR-004, FR-015, FR-017, FR-018).
 import type {
   AppUser,
+  LogoutResponse,
   Configuration,
   Defaults,
   ConfigurationSummary,
@@ -109,7 +110,9 @@ export const authApi = {
   session: () => request<SessionState>('GET', `${AUTH}session`),
   login: (username: string, password: string) =>
     request<void>('POST', `${AUTH}login`, { username, password }),
-  logout: () => request<void>('POST', `${AUTH}logout`),
+  logout: () => request<LogoutResponse>('POST', `${AUTH}logout`),
+  /** FR-020: start the sign-in at the OpenID Connect provider (a page navigation). */
+  oidcLoginUrl: (redirect: string) => `${AUTH}oidc/login?redirect=${encodeURIComponent(redirect)}`,
 }
 
 /** FR-018: user management. */

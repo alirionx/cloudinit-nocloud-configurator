@@ -50,6 +50,8 @@ const errors = ref<{ username: string[]; password: string[]; confirmation: strin
 })
 const busy = ref(false)
 const adding = computed(() => editing.value === '')
+/** The logged-in local user; an OIDC user with the same name is someone else (FR-020). */
+const isMe = (username: string) => auth.kind === 'local' && username === auth.username
 
 function openDialog(user: string) {
   editing.value = user
@@ -144,7 +146,7 @@ async function confirmDelete() {
       >
         <template #[`item.username`]="{ item }">
           <span class="font-weight-medium">{{ item.username }}</span>
-          <v-chip v-if="item.username === auth.username" size="x-small" class="ml-2" label>you</v-chip>
+          <v-chip v-if="isMe(item.username)" size="x-small" class="ml-2" label>you</v-chip>
         </template>
         <template #[`item.created_at`]="{ item }">{{ formatDate(item.created_at) }}</template>
         <template #[`item.actions`]="{ item }">
@@ -162,10 +164,8 @@ async function confirmDelete() {
               variant="text"
               size="small"
               color="secondary"
-              :disabled="item.username === auth.username"
-              :aria-label="
-                item.username === auth.username ? 'You cannot delete yourself' : `Delete ${item.username}`
-              "
+              :disabled="isMe(item.username)"
+              :aria-label="isMe(item.username) ? 'You cannot delete yourself' : `Delete ${item.username}`"
               @click="deleting = item.username"
             />
           </div>
@@ -208,7 +208,7 @@ async function confirmDelete() {
             />
             <p v-if="!adding" class="text-body-2 text-medium-emphasis mt-2">
               {{
-                editing === auth.username
+                isMe(editing ?? '')
                   ? 'Your other sessions will be logged out.'
                   : `All sessions of "${editing}" will be logged out.`
               }}
