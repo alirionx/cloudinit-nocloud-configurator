@@ -65,6 +65,14 @@ spec:
                 secretKeyRef:
                   name: {{ include "cnc.authSecretName" . }}
                   key: {{ ternary .Values.auth.passwordKey "password" (not (empty .Values.auth.existingSecret)) }}
+          {{- if .Values.auth.oidc.issuerUrl }}
+            # FR-020: client secret of the OpenID Connect provider (DEP-013).
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.oidc.existingSecret }}
+                  key: {{ .Values.auth.oidc.clientSecretKey }}
+          {{- end }}
           {{- end }}
           {{- if eq $backend "couchdb" }}
             - name: COUCHDB_USER

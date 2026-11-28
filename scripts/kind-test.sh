@@ -205,4 +205,17 @@ rendered="$(helm template x "$CHART" --set auth.enabled=false)"
 grep -q 'AUTH_ENABLED: "false"' <<<"$rendered" || fail "AUTH_ENABLED=false missing"
 echo "    ok"
 
+log "6. OpenID Connect (DEP-013): needs publicUrl, clientId and existingSecret"
+OIDC=(--set auth.oidc.issuerUrl=https://idp.example.com --set auth.oidc.clientId=cnc
+  --set auth.oidc.existingSecret=oidc-client --set publicUrl=https://cnc.example.com)
+rendered="$(helm template x "$CHART" "${OIDC[@]}")"
+grep -q 'OIDC_ISSUER_URL: "https://idp.example.com"' <<<"$rendered" || fail "OIDC_ISSUER_URL missing"
+grep -q 'name: OIDC_CLIENT_SECRET' <<<"$rendered" || fail "OIDC_CLIENT_SECRET missing"
+for missing in publicUrl auth.oidc.clientId auth.oidc.existingSecret; do
+  if helm template x "$CHART" "${OIDC[@]}" --set "$missing=" >/dev/null 2>&1; then
+    fail "OpenID Connect without $missing was accepted"
+  fi
+done
+echo "    ok"
+
 echo "All deployment tests passed."

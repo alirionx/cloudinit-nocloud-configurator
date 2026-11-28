@@ -58,7 +58,8 @@ Backend (Python 3.13, managed with [uv](https://docs.astral.sh/uv/)), run in `ba
 uv sync                                    # install dependencies from uv.lock
 uv run pytest                              # tests; CouchDB contract tests start a couchdb:3
                                            # container via Docker, or use COUCHDB_TEST_URL/_USER/_PASSWORD;
-                                           # skipped without either (COUCHDB_TEST_REQUIRED=1 makes them fail)
+                                           # skipped without either (COUCHDB_TEST_REQUIRED=1 makes them fail);
+                                           # the OIDC interop test starts Dex (DEX_TEST_REQUIRED=1 likewise)
 uv run ruff check . && uv run ruff format --check .   # lint
 uv run python -m app                       # run API on :8000 (config via env vars, NFR-003)
 STATIC_DIR=../frontend/dist uv run python -m app      # also serve the built frontend

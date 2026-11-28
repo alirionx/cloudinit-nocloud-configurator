@@ -88,4 +88,17 @@ Validation with clear error messages (DEP-004, DEP-005). Included by the deploym
 {{- fail "datastore.backend=couchdb needs datastore.couchdb.existingSecret: a Secret with the CouchDB credentials (keys: username, password). Passwords are never set in values (DEP-004)." }}
 {{- end }}
 {{- end }}
+{{- with .Values.auth.oidc }}
+{{- if and $.Values.auth.enabled .issuerUrl }}
+{{- if not $.Values.publicUrl }}
+{{- fail "auth.oidc.issuerUrl needs publicUrl: the redirect URI <publicUrl>/api/auth/oidc/callback is built from it (FR-020)." }}
+{{- end }}
+{{- if not .clientId }}
+{{- fail "auth.oidc.issuerUrl needs auth.oidc.clientId." }}
+{{- end }}
+{{- if not .existingSecret }}
+{{- fail "auth.oidc.issuerUrl needs auth.oidc.existingSecret: a Secret with the client secret (key auth.oidc.clientSecretKey). Secrets are never set in values (DEP-013)." }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- end }}

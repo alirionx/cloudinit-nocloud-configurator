@@ -22,6 +22,16 @@ Login (FR-017): user "{{ .Values.auth.initialUsername }}"{{ if not .Values.auth.
 {{- else }}, initial password from Secret {{ .Values.auth.existingSecret }} (key {{ .Values.auth.passwordKey }}).
 {{- end }}
 The initial password is only used while no user exists; manage users and passwords in the app.
+{{- if .Values.auth.oidc.issuerUrl }}
+
+OpenID Connect (FR-020): register this redirect URI at {{ .Values.auth.oidc.issuerUrl }}:
+  {{ trimSuffix "/" .Values.publicUrl }}/api/auth/oidc/callback
+and, for sign-out at the provider, the post-logout redirect URI:
+  {{ trimSuffix "/" .Values.publicUrl }}/login
+{{- if .Values.auth.oidc.allowedGroups }}
+Only members of these groups may sign in: {{ join ", " .Values.auth.oidc.allowedGroups }}
+{{- end }}
+{{- end }}
 {{- if and .Values.ingress.enabled (not .Values.ingress.tls) .Values.auth.cookieSecure }}
 
 WARNING: the Ingress has no TLS, but auth.cookieSecure=true: browsers do not send the session

@@ -26,6 +26,10 @@ generatedManifests: false
 # -- Log level of the app: debug, info, warning, error, critical.
 logLevel: info
 
+# -- Public URL of the app, e.g. https://cloudinit.example.com. Required for OpenID Connect:
+# the redirect URI <publicUrl>/api/auth/oidc/callback is built from it (FR-020).
+publicUrl: ""
+
 datastore:
   # -- `tinydb` (default, single instance) or `couchdb` (external instance, see below).
   # Ignored when `couchdb.enabled` is true: the bundled CouchDB is used then.
@@ -107,6 +111,22 @@ auth:
   # -- Session ends after this many hours without requests, at the latest after sessionMaxHours.
   sessionIdleHours: 12
   sessionMaxHours: 168
+  # -- Sign-in with an OpenID Connect provider in addition to the local users (FR-020,
+  # DEP-013). Active when issuerUrl is set; needs publicUrl, clientId and existingSecret.
+  oidc:
+    # -- Must match the "issuer" of the provider's discovery document exactly.
+    issuerUrl: ""
+    clientId: ""
+    # -- Secret with the client secret (key `clientSecretKey`). Never set it in values.
+    existingSecret: ""
+    clientSecretKey: clientSecret
+    scopes: openid profile email
+    usernameClaim: preferred_username
+    # -- Claim with the groups; dotted paths such as realm_access.roles are allowed.
+    groupsClaim: groups
+    # -- Only members of these groups may sign in; empty: everyone the provider authenticates.
+    allowedGroups: []
+    buttonLabel: Sign in with OIDC
 
 service:
   type: ClusterIP

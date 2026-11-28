@@ -24,4 +24,17 @@ data:
   AUTH_COOKIE_SECURE: {{ .Values.auth.cookieSecure | toString | quote }}
   AUTH_SESSION_IDLE_HOURS: {{ .Values.auth.sessionIdleHours | int | toString | quote }}
   AUTH_SESSION_MAX_HOURS: {{ .Values.auth.sessionMaxHours | int | toString | quote }}
+  {{- with .Values.auth.oidc }}
+  {{- if .issuerUrl }}
+  # OpenID Connect (FR-020, DEP-013); the client secret comes from a Secret.
+  PUBLIC_URL: {{ $.Values.publicUrl | quote }}
+  OIDC_ISSUER_URL: {{ .issuerUrl | quote }}
+  OIDC_CLIENT_ID: {{ .clientId | quote }}
+  OIDC_SCOPES: {{ .scopes | quote }}
+  OIDC_USERNAME_CLAIM: {{ .usernameClaim | quote }}
+  OIDC_GROUPS_CLAIM: {{ .groupsClaim | quote }}
+  OIDC_ALLOWED_GROUPS: {{ join "," .allowedGroups | quote }}
+  OIDC_BUTTON_LABEL: {{ .buttonLabel | quote }}
+  {{- end }}
+  {{- end }}
   {{- end }}

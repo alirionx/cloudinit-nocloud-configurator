@@ -130,6 +130,38 @@ The session cookie is sent via HTTPS only (`auth.cookieSecure=true`). That works
 with TLS and with `kubectl port-forward` to `localhost`. For plain HTTP on another host name, set
 `auth.cookieSecure=false`.
 
+### OpenID Connect
+
+People can also sign in with an OpenID Connect provider (FR-020); the local users stay. Register
+the app at the provider as a **confidential client** with the redirect URI
+`<publicUrl>/api/auth/oidc/callback` (and `<publicUrl>/login` as post-logout redirect URI), put the
+client secret into a Secret and set:
+
+```sh
+kubectl -n cloudinit create secret generic cnc-oidc --from-literal=clientSecret='...'
+helm upgrade --install cnc deploy/helm/cloudinit-nocloud-configurator -n cloudinit \
+  --set publicUrl=https://cloudinit.example.com \
+  --set auth.oidc.issuerUrl=https://keycloak.example.com/realms/infra \
+  --set auth.oidc.clientId=cloudinit \
+  --set auth.oidc.existingSecret=cnc-oidc \
+  --set 'auth.oidc.allowedGroups={platform-team}'
+```
+
+`helm install` prints the redirect URI to register. Without `allowedGroups`, everyone the provider
+lets sign in to this client gets access; all users are equal (no roles). Group membership is
+checked at every sign-in; changing `allowedGroups` or removing `issuerUrl` ends the sessions
+concerned at once.
+
+- **Keycloak:** issuer `https://<keycloak>/realms/<realm>`; client authentication on. For groups,
+  add a *Group Membership* mapper (claim `groups`, *Full group path* off) to the client's dedicated
+  scope, or use realm roles with `auth.oidc.groupsClaim=realm_access.roles`.
+- **Dex:** issuer as in the Dex configuration; `auth.oidc.scopes="openid profile email groups"`.
+- **Okta / Auth0 / Entra ID:** any provider with OpenID Connect Discovery works. If the groups are
+  not in the ID token, the app asks the UserInfo endpoint. Entra ID sends group IDs, not names.
+
+The issuer must match the `issuer` of `<issuer>/.well-known/openid-configuration` exactly,
+including a final `/`. The backend log names the reason of a failed sign-in.
+
 ### Ingress and access control
 
 Use TLS for the Ingress: the app transmits passwords and configurations with credentials (R-03).
@@ -172,6 +204,10 @@ ingress:
 | `auth.initialUsername` / `.existingSecret` | `admin` / generated | Initial user and the Secret with its password |
 | `auth.cookieSecure` | `true` | Session cookie via HTTPS only |
 | `auth.sessionIdleHours` / `.sessionMaxHours` | `12` / `168` | Session lifetime |
+| `publicUrl` | – | Public URL of the app; required for OpenID Connect |
+| `auth.oidc.issuerUrl` / `.clientId` / `.existingSecret` | – | OpenID Connect provider (active when `issuerUrl` is set) |
+| `auth.oidc.allowedGroups` | `[]` | Only these groups may sign in; empty: everyone |
+| `auth.oidc.scopes`, `.usernameClaim`, `.groupsClaim`, `.buttonLabel` | see `values.yaml` | |
 | `ingress.*` | disabled | Ingress with class, annotations, hosts, TLS |
 | `resources`, `tmpSizeLimit` | 128Mi–512Mi, 512Mi | Seed images are built in `/tmp` per request |
 | `podSecurityContext`, `securityContext` | non-root, read-only root FS | |

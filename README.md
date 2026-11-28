@@ -58,8 +58,9 @@ Network settings are written as Netplan v2, which cloud-init translates for the 
 - **Configurations** are saved, listed, searched, duplicated and protected against concurrent
   overwrites.
 - **REST API** for automation, documented with OpenAPI/Swagger at `/docs`.
-- **Login** with username and password; users are managed in the app (no roles). Can be
-  switched off when a proxy in front of the app authenticates.
+- **Login** with username and password; users are managed in the app (no roles). Optionally
+  also sign-in with an OpenID Connect provider (Keycloak, Dex, Okta, Entra ID, …), restricted
+  to groups if wanted. Can be switched off when a proxy in front of the app authenticates.
 - Light and dark theme, keyboard operable, WCAG 2.1 AA contrast.
 
 ## Quick start
@@ -133,6 +134,24 @@ the datastore, so they work with several replicas.
 | `AUTH_INITIAL_PASSWORD` | – | Its password (12+ characters); later changes have no effect |
 | `AUTH_SESSION_IDLE_HOURS` / `AUTH_SESSION_MAX_HOURS` | `12` / `168` | Session lifetime |
 | `AUTH_COOKIE_SECURE` | `true` | Cookie via HTTPS only; `false` for plain HTTP on hosts other than `localhost` |
+
+**OpenID Connect** (optional, in addition to the local users): set the issuer, the client and
+the public URL of the app, and register `<PUBLIC_URL>/api/auth/oidc/callback` as redirect URI
+(confidential client) at the provider. The login page then shows a button below the local form.
+People from the provider need no account in the app; `OIDC_ALLOWED_GROUPS` restricts access to
+groups. The local users stay as a fallback.
+
+| Variable | Default | |
+|---|---|---|
+| `PUBLIC_URL` | – | e.g. `https://cloudinit.example.com`; required for OpenID Connect |
+| `OIDC_ISSUER_URL` | – | Exactly the `issuer` of the provider's discovery document; enables OpenID Connect |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | – | Client credentials |
+| `OIDC_SCOPES` | `openid profile email` | Dex needs `groups` in addition |
+| `OIDC_USERNAME_CLAIM` / `OIDC_GROUPS_CLAIM` | `preferred_username` / `groups` | Dotted paths such as `realm_access.roles` work |
+| `OIDC_ALLOWED_GROUPS` | – | Comma-separated; empty: everyone the provider lets in |
+| `OIDC_BUTTON_LABEL` | `Sign in with OIDC` | |
+
+See [deploy/README.md](deploy/README.md#openid-connect) for provider examples.
 
 > [!IMPORTANT]
 > Configurations can contain password hashes and SSH keys. Serve the app via HTTPS when it is
