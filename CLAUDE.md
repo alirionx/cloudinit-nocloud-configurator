@@ -62,6 +62,8 @@ uv run pytest                              # tests; CouchDB contract tests start
 uv run ruff check . && uv run ruff format --check .   # lint
 uv run python -m app                       # run API on :8000 (config via env vars, NFR-003)
 STATIC_DIR=../frontend/dist uv run python -m app      # also serve the built frontend
+AUTH_INITIAL_PASSWORD=dev-password-123 uv run python -m app   # login as admin (FR-017, FR-019);
+                                           # or AUTH_ENABLED=false; API tests use auth_enabled=False
 uv add <pkg>                               # new dependency -> also update docs/dependencies.md
 ```
 
@@ -73,14 +75,15 @@ npm run dev           # Vite dev server; proxies /api, /healthz, /readyz to :800
 npm run build         # type check + production build to dist/
 npm test              # unit tests (Vitest)
 npm run test:e2e      # end-to-end tests (Playwright, Chromium); needs `npm run build` and uv
-                      # (starts the backend on :8124 with a fresh TinyDB); incl. WCAG contrast checks
+                      # (starts the backend on :8124 with a fresh TinyDB); incl. WCAG contrast checks;
+                      # e2e/global-setup.ts logs in as admin, auth.spec.ts starts without session
 ```
 
 Container, run in the repository root:
 
 ```sh
 buildah bud --layers --format docker -t cloudinit-nocloud-configurator .   # or: docker build
-docker run --rm -p 8000:8000 cloudinit-nocloud-configurator                # needs docker or podman
+docker run --rm -p 8000:8000 -e AUTH_INITIAL_PASSWORD=dev-password-123 cloudinit-nocloud-configurator
 scripts/smoke-test.sh   # build + non-root, seed image tools, read-only rootfs, health, TinyDB + CouchDB
 ENGINE=buildah scripts/smoke-test.sh   # without docker/podman; skips read-only rootfs and CouchDB checks
 ```
@@ -112,5 +115,5 @@ Acceptance test with a real VM (FR-002): boots the Debian 13 cloud image with se
 formats (QEMU/KVM + OVMF, sudo if not in group kvm) and checks what cloud-init applied:
 
 ```sh
-APP_URL=http://127.0.0.1:8000 scripts/boot-test.sh [iso|raw|qcow2]
+APP_URL=http://127.0.0.1:8000 APP_PASSWORD=... scripts/boot-test.sh [iso|raw|qcow2]   # APP_USER=admin
 ```

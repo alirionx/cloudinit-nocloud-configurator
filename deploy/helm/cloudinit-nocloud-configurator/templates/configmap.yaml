@@ -17,3 +17,11 @@ data:
   COUCHDB_URL: {{ include "cnc.couchdbUrl" . | quote }}
   COUCHDB_DATABASE: {{ ternary .Values.couchdb.database .Values.datastore.couchdb.database .Values.couchdb.enabled | quote }}
   {{- end }}
+  # Authentication (section 8.6, DEP-012); the initial password comes from a Secret.
+  AUTH_ENABLED: {{ .Values.auth.enabled | toString | quote }}
+  {{- if .Values.auth.enabled }}
+  AUTH_INITIAL_USERNAME: {{ .Values.auth.initialUsername | quote }}
+  AUTH_COOKIE_SECURE: {{ .Values.auth.cookieSecure | toString | quote }}
+  AUTH_SESSION_IDLE_HOURS: {{ .Values.auth.sessionIdleHours | int | toString | quote }}
+  AUTH_SESSION_MAX_HOURS: {{ .Values.auth.sessionMaxHours | int | toString | quote }}
+  {{- end }}

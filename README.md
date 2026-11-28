@@ -58,6 +58,8 @@ Network settings are written as Netplan v2, which cloud-init translates for the 
 - **Configurations** are saved, listed, searched, duplicated and protected against concurrent
   overwrites.
 - **REST API** for automation, documented with OpenAPI/Swagger at `/docs`.
+- **Login** with username and password; users are managed in the app (no roles). Can be
+  switched off when a proxy in front of the app authenticates.
 - Light and dark theme, keyboard operable, WCAG 2.1 AA contrast.
 
 ## Quick start
@@ -66,22 +68,26 @@ Network settings are written as Netplan v2, which cloud-init translates for the 
 
 ```sh
 docker run -d --name cloudinit -p 8000:8000 -v cloudinit-data:/app/data \
+  -e AUTH_INITIAL_PASSWORD='choose-a-long-password' \
   ghcr.io/alirionx/cloudinit-nocloud-configurator:main
 ```
 
-Open <http://localhost:8000>; the API documentation is at <http://localhost:8000/docs>.
-Configurations are stored with TinyDB in the volume `cloudinit-data`.
+Open <http://localhost:8000> and log in as `admin` with that password; the API documentation is
+at <http://localhost:8000/docs>. Configurations and users are stored with TinyDB in the volume
+`cloudinit-data`. The initial password is only used while no user exists: add users and change
+passwords under **Users** in the app. See [Login](#login) for all settings.
 
 ### Stack with CouchDB (Docker Compose)
 
 ```sh
 git clone https://github.com/alirionx/cloudinit-nocloud-configurator.git
 cd cloudinit-nocloud-configurator
-cp .env.example .env        # optional: set the CouchDB password and ports
+cp .env.example .env        # optional: set the passwords and ports
 docker compose up --build
 ```
 
-The app runs on <http://localhost:8080> with CouchDB as datastore; CouchDB's web UI (Fauxton)
+The app runs on <http://localhost:8080> (login `admin` / `change-me-please` unless set in
+`.env`) with CouchDB as datastore; CouchDB's web UI (Fauxton)
 is available on <http://localhost:5984/_utils> from the local machine only.
 `docker compose down -v` removes everything including the data.
 
@@ -90,30 +96,47 @@ is available on <http://localhost:5984/_utils> from the local machine only.
 Plain manifests, variant TinyDB (one replica, PersistentVolumeClaim):
 
 ```sh
+kubectl create namespace cloudinit-nocloud-configurator
+kubectl -n cloudinit-nocloud-configurator create secret generic cloudinit-nocloud-configurator-auth \
+  --from-literal=password='choose-a-long-password'   # initial password of the user admin
 kubectl apply -f https://raw.githubusercontent.com/alirionx/cloudinit-nocloud-configurator/main/deploy/k8s/tinydb/cloudinit-nocloud-configurator.yaml
 kubectl -n cloudinit-nocloud-configurator port-forward svc/cloudinit-nocloud-configurator 8080:80
 ```
 
 A second variant with CouchDB and two replicas is in `deploy/k8s/couchdb/`; it needs a Secret
-with the CouchDB credentials first (see [deploy/README.md](deploy/README.md#plain-manifests)).
+with the CouchDB credentials too (see [deploy/README.md](deploy/README.md#plain-manifests)).
 
 Helm chart from ghcr.io (also attached to each
 [release](https://github.com/alirionx/cloudinit-nocloud-configurator/releases)), here with CouchDB
 installed alongside and two app replicas:
 
 ```sh
-helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.1.1 \
+helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.2.0 \
   -n cloudinit --create-namespace \
   --set couchdb.enabled=true --set replicaCount=2
 ```
 
-The chart also supports an external CouchDB, Ingress (with annotations for an authenticating
+The chart generates the initial password of `admin`; `helm install` prints how to read it. The
+chart also supports an external CouchDB, Ingress (with annotations for an authenticating
 proxy), resources and security contexts. See [deploy/README.md](deploy/README.md).
 
+### Login
+
+The login is on by default. All logged-in users are equal: everyone sees all configurations and
+can add or delete users and set passwords (nobody can delete themselves). Sessions are stored in
+the datastore, so they work with several replicas.
+
+| Variable | Default | |
+|---|---|---|
+| `AUTH_ENABLED` | `true` | `false` only behind a proxy that authenticates (e.g. OAuth2 Proxy) |
+| `AUTH_INITIAL_USERNAME` | `admin` | First user, created on the first login while no user exists |
+| `AUTH_INITIAL_PASSWORD` | – | Its password (12+ characters); later changes have no effect |
+| `AUTH_SESSION_IDLE_HOURS` / `AUTH_SESSION_MAX_HOURS` | `12` / `168` | Session lifetime |
+| `AUTH_COOKIE_SECURE` | `true` | Cookie via HTTPS only; `false` for plain HTTP on hosts other than `localhost` |
+
 > [!IMPORTANT]
-> The app has **no login**. Configurations can contain password hashes and SSH keys. Run it in a
-> trusted network or behind an authenticating reverse proxy (e.g. Ingress with Basic Auth or
-> OAuth2 Proxy).
+> Configurations can contain password hashes and SSH keys. Serve the app via HTTPS when it is
+> reachable from other machines. After 5 failed logins, a username is locked for 5 minutes.
 
 ## Using the app
 
@@ -191,11 +214,12 @@ All dependencies are open source and actively maintained; see
 ```sh
 cd backend
 uv sync
-uv run uvicorn app.main:create_app --factory --reload --port 8000
+AUTH_INITIAL_PASSWORD=dev-password-123 uv run uvicorn app.main:create_app --factory --reload --port 8000
 ```
 
 Configuration comes only from environment variables. By default TinyDB writes to
-`backend/data/db.json`. To develop against CouchDB, start just the database from the
+`backend/data/db.json`. Log in as `admin` with `AUTH_INITIAL_PASSWORD` (only needed until the
+first user exists), or run with `AUTH_ENABLED=false`. To develop against CouchDB, start just the database from the
 Compose file and point the backend to it:
 
 ```sh
@@ -213,6 +237,7 @@ DATASTORE_BACKEND=couchdb COUCHDB_URL=http://127.0.0.1:5984 COUCHDB_USER=admin C
 | `LOG_LEVEL` | `info` | `debug` … `critical` |
 | `STATIC_DIR` | – | Serve the built frontend from this directory |
 | `HOST`, `PORT` | `0.0.0.0`, `8000` | Used by `python -m app` |
+| `AUTH_*` | see [Login](#login) | Login, initial user, sessions |
 
 **Frontend** with hot module replacement on <http://localhost:5173>; API, health and docs
 requests are proxied to the backend on port 8000:
@@ -227,14 +252,14 @@ npm run dev
 
 ```sh
 cd frontend && npm run build && cd ../backend
-STATIC_DIR=../frontend/dist uv run python -m app
+STATIC_DIR=../frontend/dist AUTH_INITIAL_PASSWORD=dev-password-123 uv run python -m app
 ```
 
 **Container image:**
 
 ```sh
 docker build -t cloudinit-nocloud-configurator .
-docker run --rm -p 8000:8000 cloudinit-nocloud-configurator
+docker run --rm -p 8000:8000 -e AUTH_INITIAL_PASSWORD=dev-password-123 cloudinit-nocloud-configurator
 ```
 
 ### Tests and checks
@@ -245,11 +270,11 @@ docker run --rm -p 8000:8000 cloudinit-nocloud-configurator
 | Backend lint and format | `cd backend && uv run ruff check . && uv run ruff format --check .` |
 | Frontend type check and build | `cd frontend && npm run build` |
 | Frontend unit tests | `cd frontend && npm test` |
-| End-to-end tests in Chromium (incl. WCAG contrast) | `cd frontend && npx playwright install chromium && npm run test:e2e` |
+| End-to-end tests in Chromium (incl. WCAG contrast, login) | `cd frontend && npx playwright install chromium && npm run test:e2e` |
 | Container smoke test (non-root, read-only, TinyDB + CouchDB) | `scripts/smoke-test.sh` |
 | Helm chart lint / manifests up to date | `helm lint deploy/helm/cloudinit-nocloud-configurator --strict` / `deploy/generate-manifests.sh --check` |
 | Deployment test in a throwaway kind cluster | `scripts/kind-test.sh` |
-| Boot a Debian VM with the generated seeds (QEMU/KVM) | `APP_URL=http://127.0.0.1:8000 scripts/boot-test.sh` |
+| Boot a Debian VM with the generated seeds (QEMU/KVM) | `APP_URL=http://127.0.0.1:8000 APP_PASSWORD=... scripts/boot-test.sh` |
 
 ### Repository layout
 

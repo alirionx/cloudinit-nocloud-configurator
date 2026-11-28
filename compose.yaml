@@ -3,7 +3,8 @@
 #   cp .env.example .env        # optional: adjust credentials and ports
 #   docker compose up --build   # builds the app image and starts CouchDB + app
 #
-# App:     http://localhost:8080          (APP_PORT)
+# App:     http://localhost:8080          (APP_PORT), login: admin / change-me-please
+#          (AUTH_INITIAL_USERNAME / AUTH_INITIAL_PASSWORD, used while no user exists)
 # Swagger: http://localhost:8080/docs
 # CouchDB: http://localhost:5984/_utils   (Fauxton, COUCHDB_PORT; bound to localhost only)
 #
@@ -41,6 +42,12 @@ services:
       COUCHDB_PASSWORD: ${COUCHDB_PASSWORD:-change-me}
       COUCHDB_DATABASE: ${COUCHDB_DATABASE:-cloudinit}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Login (section 8.6, DEP-012). The Secure cookie works on http://localhost; for plain
+      # HTTP via another host name set AUTH_COOKIE_SECURE=false.
+      AUTH_ENABLED: ${AUTH_ENABLED:-true}
+      AUTH_INITIAL_USERNAME: ${AUTH_INITIAL_USERNAME:-admin}
+      AUTH_INITIAL_PASSWORD: ${AUTH_INITIAL_PASSWORD:-change-me-please}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
     ports:
       - "${APP_PORT:-8080}:8000"
     # Hardened like in Kubernetes (NFR-002, NFR-005): read-only root filesystem,

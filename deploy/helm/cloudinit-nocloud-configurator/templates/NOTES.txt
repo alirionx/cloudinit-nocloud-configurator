@@ -14,3 +14,21 @@ Open the app locally:
 
 TinyDB stores all data in one file; run exactly one replica (R-02). For more replicas use CouchDB.
 {{- end }}
+
+{{- if .Values.auth.enabled }}
+
+Login (FR-017): user "{{ .Values.auth.initialUsername }}"{{ if not .Values.auth.existingSecret }}, initial password:
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "cnc.authSecretName" . }} -o jsonpath='{.data.password}' | base64 -d; echo
+{{- else }}, initial password from Secret {{ .Values.auth.existingSecret }} (key {{ .Values.auth.passwordKey }}).
+{{- end }}
+The initial password is only used while no user exists; manage users and passwords in the app.
+{{- if and .Values.ingress.enabled (not .Values.ingress.tls) .Values.auth.cookieSecure }}
+
+WARNING: the Ingress has no TLS, but auth.cookieSecure=true: browsers do not send the session
+cookie over plain HTTP, so login fails. Configure ingress.tls (recommended) or set
+auth.cookieSecure=false.
+{{- end }}
+{{- else }}
+
+Authentication is disabled (auth.enabled=false): protect the app upstream, e.g. via the Ingress.
+{{- end }}

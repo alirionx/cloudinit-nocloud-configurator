@@ -90,6 +90,24 @@ couchdb:
   tolerations: []
   affinity: {}
 
+# -- Login with username and password (FR-017 to FR-019, DEP-012).
+auth:
+  # -- Set to false only if an upstream proxy authenticates (e.g. Ingress with OAuth2 Proxy).
+  enabled: true
+  # -- Username of the initial user, created on the first login while no user exists.
+  initialUsername: admin
+  # -- Secret with the initial password (key `passwordKey`). If empty, the chart generates
+  # one with a random password that stays stable across upgrades (see NOTES after install).
+  # Only used while no user exists: change passwords in the app, not here.
+  existingSecret: ""
+  passwordKey: password
+  # -- Send the session cookie via HTTPS only. Keep true with TLS (Ingress) or port-forward
+  # to localhost; false only for plain HTTP on other hosts.
+  cookieSecure: true
+  # -- Session ends after this many hours without requests, at the latest after sessionMaxHours.
+  sessionIdleHours: 12
+  sessionMaxHours: 168
+
 service:
   type: ClusterIP
   port: 80
@@ -99,7 +117,8 @@ ingress:
   enabled: false
   # -- e.g. nginx or traefik
   className: ""
-  # -- Annotations, e.g. for upstream authentication (Basic Auth, OAuth2 Proxy), DEP-006.
+  # -- Annotations, e.g. for upstream authentication (Basic Auth, OAuth2 Proxy), DEP-006;
+  # then usually auth.enabled=false.
   annotations: {}
   hosts:
     - host: cloudinit.example.com

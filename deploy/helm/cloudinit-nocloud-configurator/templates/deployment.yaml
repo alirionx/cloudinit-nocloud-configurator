@@ -55,8 +55,18 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "cnc.fullname" . }}
-          {{- if eq $backend "couchdb" }}
+          {{- if or (eq $backend "couchdb") .Values.auth.enabled }}
           env:
+          {{- end }}
+          {{- if .Values.auth.enabled }}
+            # FR-019: only used while no user exists (DEP-012).
+            - name: AUTH_INITIAL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cnc.authSecretName" . }}
+                  key: {{ ternary .Values.auth.passwordKey "password" (not (empty .Values.auth.existingSecret)) }}
+          {{- end }}
+          {{- if eq $backend "couchdb" }}
             - name: COUCHDB_USER
               valueFrom:
                 secretKeyRef:

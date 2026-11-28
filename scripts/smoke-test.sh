@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Container smoke test: builds the image and checks NFR-001, NFR-002, NFR-004, NFR-005,
-# DS-005 and DS-006 (TinyDB and CouchDB backends).
+# DS-005, DS-006 (TinyDB and CouchDB backends) and the login (FR-017, FR-019).
 #
 # Container engine: ENGINE=docker|podman|buildah (default: first working one found).
 # With buildah, the read-only root filesystem and CouchDB checks are skipped.
@@ -8,8 +8,12 @@ set -eu
 
 IMAGE="${IMAGE:-localhost/cloudinit-nocloud-configurator:smoke-test}"
 PORT="${PORT:-18000}"
+# FR-019: initial user of the fresh datastores.
+AUTH_USER=admin
+AUTH_PASSWORD=smoke-test-password
 
 cd "$(dirname "$0")/.."
+. scripts/lib/login.sh
 
 if [ -z "${ENGINE:-}" ]; then
   for candidate in docker podman buildah; do
@@ -58,20 +62,24 @@ run_in_image sh -euc '
 '
 echo "ok"
 
-# api_round_trip <base-url>: create a configuration, render it and download all image formats
-# (FR-001, FR-002, FR-003, FR-015).
+# api_round_trip <base-url>: log in as the initial user, create a configuration, render it
+# and download all image formats (FR-001, FR-002, FR-003, FR-015, FR-017, FR-019).
 api_round_trip() {
-  id="$(curl -sf -X POST "$1/api/configurations" -H 'content-type: application/json' \
+  status="$(curl -s -o /dev/null -w '%{http_code}' "$1/api/configurations")"
+  [ "$status" = 401 ] || { echo "FAIL: API without session answered $status, not 401"; return 1; }
+  cookie="$(api_login "$1" "$AUTH_USER" "$AUTH_PASSWORD")"
+  [ -n "$cookie" ] || { echo "FAIL: login as the initial user"; return 1; }
+  id="$(curl -sf -H "Cookie: $cookie" -X POST "$1/api/configurations" -H 'content-type: application/json' \
     -d '{"name":"smoke","basics":{"hostname":"smoke-01"}}' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')"
   [ -n "$id" ] || { echo "FAIL: could not create a configuration"; return 1; }
-  curl -sf "$1/api/configurations/$id/files" | grep -q 'local-hostname: smoke-01' \
+  curl -sf -H "Cookie: $cookie" "$1/api/configurations/$id/files" | grep -q 'local-hostname: smoke-01' \
     || { echo "FAIL: rendered meta-data is wrong"; return 1; }
   # FR-010: plain-text passwords are hashed in the container (openssl).
-  curl -sf -X POST "$1/api/preview" -H 'content-type: application/json' \
+  curl -sf -H "Cookie: $cookie" -X POST "$1/api/preview" -H 'content-type: application/json' \
     -d '{"name":"pw","users":{"users":[{"name":"alice","password":"smoke-secret"}]}}' \
     | grep -q 'passwd: \$6\$' || { echo "FAIL: password hashing"; return 1; }
   for format in iso raw qcow2; do
-    curl -sf -D - -o /dev/null "$1/api/configurations/$id/image?format=$format" \
+    curl -sf -H "Cookie: $cookie" -D - -o /dev/null "$1/api/configurations/$id/image?format=$format" \
       | grep -qi "content-disposition: attachment" \
       || { echo "FAIL: $format download"; return 1; }
   done
@@ -92,7 +100,8 @@ echo "==> NFR-002 / NFR-005: starting the app (TinyDB)"
 if [ "$ENGINE" = "buildah" ]; then
   echo "note: buildah cannot enforce a read-only root filesystem; check skipped"
   ctr="$(buildah from -q "$IMAGE")"
-  buildah run --network host --env "PORT=$PORT" "$ctr" python -m app >/dev/null 2>&1 &
+  buildah run --network host --env "PORT=$PORT" --env "AUTH_INITIAL_PASSWORD=$AUTH_PASSWORD" \
+    "$ctr" python -m app >/dev/null 2>&1 &
   cleanup() {
     pkill -f "buildah run --network host --env PORT=$PORT" 2>/dev/null || true
     buildah rm "$ctr" >/dev/null 2>&1 || true
@@ -106,7 +115,7 @@ else
   # Read-only root filesystem; /app/data stands in for the PersistentVolumeClaim (DEP-001).
   "$ENGINE" run -d --name "$suffix-tinydb" --read-only --tmpfs /tmp \
     --tmpfs /app/data:uid=10001,gid=10001 \
-    --cap-drop ALL --security-opt no-new-privileges \
+    --cap-drop ALL --security-opt no-new-privileges -e "AUTH_INITIAL_PASSWORD=$AUTH_PASSWORD" \
     -p "127.0.0.1:$PORT:8000" "$IMAGE" >/dev/null
 fi
 trap cleanup EXIT
@@ -129,7 +138,7 @@ echo "$docs" | grep -q '/swagger/swagger-ui-bundle.js' || { echo "FAIL: local Sw
 curl -sf -o /dev/null "http://127.0.0.1:$PORT/swagger/swagger-ui-bundle.js"
 echo "ok"
 
-echo "==> FR-001 / FR-015: configuration API (TinyDB)"
+echo "==> FR-001 / FR-015 / FR-017: login and configuration API (TinyDB)"
 api_round_trip "http://127.0.0.1:$PORT"
 
 if [ "$ENGINE" != "buildah" ]; then
@@ -141,13 +150,13 @@ if [ "$ENGINE" != "buildah" ]; then
   "$ENGINE" run -d --name "$suffix-couchdb-app" --network "$suffix" --read-only --tmpfs /tmp \
     --cap-drop ALL --security-opt no-new-privileges \
     -e DATASTORE_BACKEND=couchdb -e "COUCHDB_URL=http://$suffix-couchdb:5984" \
-    -e COUCHDB_USER=admin -e COUCHDB_PASSWORD=smoke-test \
+    -e COUCHDB_USER=admin -e COUCHDB_PASSWORD=smoke-test -e "AUTH_INITIAL_PASSWORD=$AUTH_PASSWORD" \
     -p "127.0.0.1:$app_port:8000" "$IMAGE" >/dev/null
   # Becomes ready once CouchDB is up and the database has been created.
   wait_for "http://127.0.0.1:$app_port/readyz"
   curl -sf "http://127.0.0.1:$app_port/readyz" | tee /dev/stderr | grep -q '"datastore":"ok"'
   echo
-  echo "==> FR-001 / FR-015: configuration API (CouchDB)"
+  echo "==> FR-001 / FR-015 / FR-017: login and configuration API (CouchDB)"
   api_round_trip "http://127.0.0.1:$app_port"
 else
   echo "note: CouchDB check needs docker or podman; skipped"

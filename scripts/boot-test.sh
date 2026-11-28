@@ -7,9 +7,12 @@
 #
 #   scripts/boot-test.sh [iso|raw|qcow2 ...]      (default: all three formats)
 #
-# Environment: APP_URL (default http://127.0.0.1:8000), DEBIAN_IMAGE (path to a Debian 13
-# genericcloud qcow2; downloaded to WORKDIR if unset), WORKDIR, BOOT_TIMEOUT (seconds).
+# Environment: APP_URL (default http://127.0.0.1:8000), APP_USER (default admin) and
+# APP_PASSWORD (required if the app has authentication enabled, FR-017), DEBIAN_IMAGE (path
+# to a Debian 13 genericcloud qcow2; downloaded to WORKDIR if unset), WORKDIR, BOOT_TIMEOUT
+# (seconds).
 set -euo pipefail
+. "$(dirname "$0")/lib/login.sh"
 
 APP_URL="${APP_URL:-http://127.0.0.1:8000}"
 WORKDIR="${WORKDIR:-${TMPDIR:-/tmp}/cnc-boot-test}"
@@ -17,6 +20,15 @@ BOOT_TIMEOUT="${BOOT_TIMEOUT:-240}"
 FORMATS=("${@:-iso raw qcow2}")
 read -r -a FORMATS <<<"${FORMATS[*]}"
 IMAGE_URL="https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
+
+# FR-017: log in if the app requires it; all API calls send the session cookie.
+COOKIE=""
+if curl -sSf "$APP_URL/api/auth/session" | grep -q '"auth_enabled":true'; then
+  [ -n "${APP_PASSWORD:-}" ] || { echo "FAIL: the app requires a login; set APP_PASSWORD"; exit 1; }
+  COOKIE="$(api_login "$APP_URL" "${APP_USER:-admin}" "$APP_PASSWORD")"
+  [ -n "$COOKIE" ] || { echo "FAIL: login as ${APP_USER:-admin} failed"; exit 1; }
+fi
+api() { curl -sSf -H "Cookie: $COOKIE" "$@"; }
 
 mkdir -p "$WORKDIR"
 cd "$WORKDIR"
@@ -80,9 +92,9 @@ print(json.dumps({
 }))
 EOF
 )"
-CONFIG_ID="$(curl -sSf -X POST "$APP_URL/api/configurations" -H 'content-type: application/json' -d "$BODY" \
+CONFIG_ID="$(api -X POST "$APP_URL/api/configurations" -H 'content-type: application/json' -d "$BODY" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
-trap 'curl -s -X DELETE "$APP_URL/api/configurations/$CONFIG_ID" >/dev/null' EXIT
+trap 'curl -s -H "Cookie: $COOKIE" -X DELETE "$APP_URL/api/configurations/$CONFIG_ID" >/dev/null' EXIT
 
 EXPECTED=(
   "hostname=cnc-boot"
@@ -103,7 +115,7 @@ failed=0
 for format in "${FORMATS[@]}"; do
   echo "==> [$format] Downloading the seed image"
   seed="seed-$format"
-  curl -sSf -o "$seed" "$APP_URL/api/configurations/$CONFIG_ID/image?format=$format"
+  api -o "$seed" "$APP_URL/api/configurations/$CONFIG_ID/image?format=$format"
 
   rm -f root.qcow2 data.qcow2 console.log efivars.fd
   cp "$OVMF_VARS" efivars.fd

@@ -59,6 +59,11 @@ app.kubernetes.io/component: couchdb
 {{- end }}
 {{- end }}
 
+{{/* Secret with the initial password of the app (DEP-012). */}}
+{{- define "cnc.authSecretName" -}}
+{{- default (printf "%s-auth" (include "cnc.fullname" .) | trunc 63 | trimSuffix "-") .Values.auth.existingSecret }}
+{{- end }}
+
 {{- define "cnc.couchdbUrl" -}}
 {{- if .Values.couchdb.enabled }}
 {{- printf "http://%s:5984" (include "cnc.couchdbName" .) }}

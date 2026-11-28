@@ -10,9 +10,20 @@ Two ways to deploy (section 8.4 of `docs/requirements.md`):
 The image is `ghcr.io/alirionx/cloudinit-nocloud-configurator:main`, built on every push to `main`.
 The containers run as non-root with a read-only root filesystem and need no special privileges.
 
+The app requires a login (FR-017). The initial user `admin` gets its password from a Secret; it is
+only used while no user exists, afterwards users and passwords are managed in the app (DEP-012).
+
 ## Plain manifests
 
 Two variants, both in the namespace `cloudinit-nocloud-configurator`:
+
+The manifests contain no passwords. Both variants need the Secret with the initial password:
+
+```sh
+kubectl create namespace cloudinit-nocloud-configurator
+kubectl -n cloudinit-nocloud-configurator create secret generic cloudinit-nocloud-configurator-auth \
+  --from-literal=password='choose-a-long-password'   # 12+ characters
+```
 
 **TinyDB** (`deploy/k8s/tinydb/`): a Deployment with one replica (strategy `Recreate`), a Service,
 a ConfigMap and a 1 GiB PersistentVolumeClaim for the TinyDB file.
@@ -22,10 +33,9 @@ kubectl apply -f deploy/k8s/tinydb/
 ```
 
 **CouchDB** (`deploy/k8s/couchdb/`): a single-node CouchDB StatefulSet with its own volume and
-two app replicas. The manifests contain no credentials; create the Secret first:
+two app replicas. Create the CouchDB credentials too:
 
 ```sh
-kubectl create namespace cloudinit-nocloud-configurator
 kubectl -n cloudinit-nocloud-configurator create secret generic cloudinit-nocloud-configurator-couchdb \
   --from-literal=username=admin \
   --from-literal=password="$(openssl rand -hex 24)" \
@@ -33,7 +43,7 @@ kubectl -n cloudinit-nocloud-configurator create secret generic cloudinit-noclou
 kubectl apply -f deploy/k8s/couchdb/
 ```
 
-Then open the app:
+Then open the app and log in as `admin`:
 
 ```sh
 kubectl -n cloudinit-nocloud-configurator port-forward svc/cloudinit-nocloud-configurator 8080:80
@@ -49,7 +59,7 @@ to Helm, delete the namespace (or the resources) and install the chart.
 From ghcr.io (DEP-011), without cloning the repository:
 
 ```sh
-helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.1.1 \
+helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.2.0 \
   -n cloudinit --create-namespace
 ```
 
@@ -57,7 +67,7 @@ The same chart is attached to each GitHub release (DEP-009):
 
 ```sh
 helm install cnc \
-  https://github.com/alirionx/cloudinit-nocloud-configurator/releases/download/chart-v0.1.1/cloudinit-nocloud-configurator-0.1.1.tgz \
+  https://github.com/alirionx/cloudinit-nocloud-configurator/releases/download/chart-v0.2.0/cloudinit-nocloud-configurator-0.2.0.tgz \
   -n cloudinit --create-namespace
 ```
 
@@ -101,12 +111,34 @@ helm install cnc deploy/helm/cloudinit-nocloud-configurator -n cloudinit \
 The app creates its database (`cloudinit` by default) if it does not exist; the user needs the
 permission to do so, or create the database beforehand.
 
+### Login
+
+By default, the chart generates a Secret `<release>-cloudinit-nocloud-configurator-auth` with a
+random initial password for `admin`; it stays the same on upgrades. `helm install` prints how to
+read it:
+
+```sh
+kubectl -n cloudinit get secret cnc-cloudinit-nocloud-configurator-auth \
+  -o jsonpath='{.data.password}' | base64 -d; echo
+```
+
+To set it yourself, create a Secret and pass `--set auth.existingSecret=<name>` (key `password`,
+or `auth.passwordKey`). The password is only used while no user exists; later changes to the
+Secret have no effect, passwords are changed in the app (**Users**).
+
+The session cookie is sent via HTTPS only (`auth.cookieSecure=true`). That works with an Ingress
+with TLS and with `kubectl port-forward` to `localhost`. For plain HTTP on another host name, set
+`auth.cookieSecure=false`.
+
 ### Ingress and access control
 
-The app has no login. Expose it only in a trusted network or behind an authenticating proxy
-(R-03). Example with the NGINX ingress controller and Basic Auth:
+Use TLS for the Ingress: the app transmits passwords and configurations with credentials (R-03).
+If an authenticating proxy already protects the app, the login can be switched off with
+`auth.enabled=false` (FR-019). Example with the NGINX ingress controller and Basic Auth:
 
 ```yaml
+auth:
+  enabled: false   # the Ingress authenticates
 ingress:
   enabled: true
   className: nginx
@@ -136,6 +168,10 @@ ingress:
 | `datastore.couchdb.url` / `.existingSecret` | – | External CouchDB |
 | `couchdb.enabled` | `false` | CouchDB installed alongside |
 | `couchdb.persistence.size` | `2Gi` | Volume of the bundled CouchDB |
+| `auth.enabled` | `true` | Login required; `false` behind an authenticating proxy |
+| `auth.initialUsername` / `.existingSecret` | `admin` / generated | Initial user and the Secret with its password |
+| `auth.cookieSecure` | `true` | Session cookie via HTTPS only |
+| `auth.sessionIdleHours` / `.sessionMaxHours` | `12` / `168` | Session lifetime |
 | `ingress.*` | disabled | Ingress with class, annotations, hosts, TLS |
 | `resources`, `tmpSizeLimit` | 128Mi–512Mi, 512Mi | Seed images are built in `/tmp` per request |
 | `podSecurityContext`, `securityContext` | non-root, read-only root FS | |
