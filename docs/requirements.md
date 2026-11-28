@@ -1,7 +1,7 @@
 # Requirements Specification: cloudinit-nocloud-configurator
 
 > **Status:** MVP implemented (steps 1–8)
-> **Version:** 0.26
+> **Version:** 0.27
 > **Last updated:** 2026-11-28
 > **Owner:** Daniel Quilitzsch
 
@@ -26,6 +26,7 @@
 | 0.13    | 2026-10-15 | App name set: cloudinit-nocloud-configurator | Claude |
 | 0.14    | 2026-10-15 | OQ-09 decided: Debian as target OS of the VMs; FR-007, FR-010, assumptions and R-06 updated | Claude |
 | 0.15    | 2026-10-15 | Problem statement (1.2) refined; NFR-015/NFR-016 on established, actively maintained open-source libraries added (criteria in 8.5); R-08 added; `genisoimage` removed | Claude |
+| 0.27    | 2026-11-28 | OQ-06 extended by the product owner: sign-in with an OpenID Connect provider in addition to the local users (FR-020, implemented), configured via environment variables, optional allowed groups, no user records for OIDC users, local login always available. Added: FR-020, DEP-013, R-12, R-13, `PUBLIC_URL` and `OIDC_*` in section 8.6; FR-017 logout answers with an optional end-session URL; data model, UI-03 and out of scope updated | Claude |
 | 0.26    | 2026-11-28 | OQ-06 revised by the product owner: optional login with username and password, no roles. Added and implemented: login and sessions (FR-017), user management (FR-018), initial user and switch (FR-019), UI-03, UI-04, NFR-018, NFR-019, DS-009, DEP-012, section 8.6, R-11; out of scope, assumptions, data model, NFR-012 and R-03 updated | Claude |
 | 0.25    | 2026-11-28 | DEP-011 added: the released Helm chart is also pushed as OCI artifact to ghcr.io (`oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator`) | Claude |
 | 0.24    | 2026-10-16 | DEP-001 changed by the product owner: plain manifests in two variants (TinyDB, CouchDB); CouchDB variant uses a pre-created Secret; generated manifests no longer carry Helm labels | Daniel Quilitzsch |
@@ -67,7 +68,7 @@ The following is explicitly **not** part of the current version:
 - cloud-init datasources other than NoCloud (e.g. ConfigDrive, EC2, Azure) – _permanently, decided in OQ-01_
 - Building complete operating system images with embedded configuration – _decided in OQ-02_
 - Storing or archiving generated images – _decided in OQ-04_
-- Roles and permissions, configurations owned by individual users, single sign-on (OIDC, LDAP) – _decided in OQ-06 (v0.26); login with username and password: FR-017 to FR-019_
+- Roles and permissions, configurations owned by individual users, SAML, LDAP, more than one OpenID Connect provider – _decided in OQ-06 (v0.26, v0.27); login with username and password: FR-017 to FR-019; OpenID Connect: FR-020_
 - Languages other than English (UI, API, documentation) – _decided in NFR-014_
 
 ---
@@ -382,7 +383,7 @@ All logged-in users are equal: there are no roles, and every user sees and edits
   - **Login page** (UI-03): username and password. `POST /api/auth/login` with `{"username", "password"}` returns HTTP 204 and sets the session cookie. Wrong credentials return HTTP 401 with the same message for an unknown user and a wrong password (`"Invalid username or password."`); the response time does not reveal whether the user exists. Usernames are compared case-insensitively (stored in lowercase).
   - **Session cookie** `cnc_session`: random token (256 bit), `HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` unless `AUTH_COOKIE_SECURE=false`, `Max-Age` = maximum session lifetime. `SameSite=Strict` protects the state-changing endpoints against cross-site requests (CSRF). The cookie also authenticates the plain download link of FR-003.
   - **Sessions** are stored in the datastore (DS-009), so they work with several replicas and can be revoked. Only a hash (SHA-256) of the token is stored. A session expires after `AUTH_SESSION_IDLE_HOURS` without requests (default 12) and at the latest `AUTH_SESSION_MAX_HOURS` after login (default 168 = 7 days). The last activity is written at most every 5 minutes. Expired sessions are removed on the next login of any user.
-  - **Logout:** `POST /api/auth/logout` deletes the session in the datastore and the cookie (HTTP 204). The navigation shows the logged-in user and a logout button.
+  - **Logout:** `POST /api/auth/logout` deletes the session in the datastore and the cookie. The navigation shows the logged-in user and a logout button. _Changed in v0.27:_ the response is HTTP 200 `{"end_session_url": str | null}`; the URL is set for OpenID Connect sessions only (FR-020), and the frontend then navigates there.
   - `GET /api/auth/session` returns `{"auth_enabled": bool, "username": str | null}` (no 401), so the frontend knows whether to show the login page.
   - If a session expires while the user is working, the next API call opens a login dialog in place; after logging in, the user can repeat the action (e.g. save) without losing unsaved changes. On the first page load without a session, the frontend shows the login page and returns to the requested page after login.
   - If the browser did not store the cookie after a successful login (e.g. plain HTTP with `Secure` cookie), the login page says so and names `AUTH_COOKIE_SECURE`.
@@ -440,6 +441,37 @@ All logged-in users are equal: there are no roles, and every user sees and edits
   - [x] Given no users and no `AUTH_INITIAL_PASSWORD`, when I log in, then I get HTTP 401 with the message about `AUTH_INITIAL_PASSWORD`.
 - **Dependencies:** FR-017, FR-018, DEP-012
 
+#### FR-020: Sign-in with an OpenID Connect provider
+- **Priority:** Should
+- **Status:** Implemented (v0.27)
+- **User story:** As an operator, I want people to sign in with our identity provider (e.g. Keycloak, Dex, Okta, Entra ID) so that access is managed centrally and nobody needs an extra password; the local users stay as a fallback.
+- **Description:**
+  - **Configuration** via environment variables only (NFR-003, section 8.6): OpenID Connect is active when `OIDC_ISSUER_URL` is set; then `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (from a Secret) and `PUBLIC_URL` are required, otherwise startup fails with an error naming the missing variables (as DS-004). With `AUTH_ENABLED=false`, the OIDC settings are ignored and a warning is logged. Exactly one provider; any provider implementing OpenID Connect Discovery.
+  - **Login page** (UI-03): below the local form (which always stays, FR-017), a button with the label `OIDC_BUTTON_LABEL`. `GET /api/auth/session` additionally returns `oidc_label` (null without OIDC) and `kind` of the current session (`local`, `oidc` or null).
+  - **Flow:** authorization code flow with PKCE (`S256`), `state` and `nonce`, as a confidential client (client secret via HTTP Basic). `GET /api/auth/oidc/login?redirect=<path>` redirects to the provider; `GET /api/auth/oidc/callback` handles the return. The redirect URI is `<PUBLIC_URL>/api/auth/oidc/callback`, never derived from the request's `Host` header. State, nonce, PKCE verifier and the return path are kept in a short-lived cookie `cnc_oidc` (`HttpOnly`, `SameSite=Lax` because the return from the provider is a cross-site navigation, `Path=/api/auth/oidc`, 10 minutes, `Secure` as `AUTH_COOKIE_SECURE`); it is deleted on the callback. The return path is checked like FR-017 (no open redirect).
+  - **ID token validation:** signature against the provider's JWKS (asymmetric algorithms only), `iss` equal to the discovered issuer, `aud` contains the client ID (`azp` checked if there are several audiences), `exp`/`iat` with 60 s leeway, `nonce`. Provider tokens are validated and dropped: they never reach the browser and are not stored or logged.
+  - **Identity:** the display name comes from `OIDC_USERNAME_CLAIM` (default `preferred_username`, falling back to `email`, then `sub`) and is shown as `<name> (oidc)`; the person is identified by `sub` and issuer. There is **no user record** for OIDC users; they appear neither in the user list (FR-018) nor in the users collection.
+  - **Access:** with `OIDC_ALLOWED_GROUPS` (comma-separated) set, only members of at least one of these groups get a session; empty means everyone the provider authenticates for this client. Groups come from `OIDC_GROUPS_CLAIM` (default `groups`; dotted paths such as `realm_access.roles` allowed) of the ID token, or from the UserInfo endpoint if the claim is missing there. Group names are compared exactly. All OIDC users are equal to local users (no roles, OQ-06): they see all configurations and can manage the local users, but have no password.
+  - **Sessions** as in FR-017 (datastore, same cookie and lifetimes), additionally holding kind `oidc`, subject, issuer and the allowed groups of the person. On every request, an OIDC session is only valid while OpenID Connect is configured with the same issuer and, with `OIDC_ALLOWED_GROUPS`, one of its groups is still allowed; so switching OIDC off or changing the allowed groups applies at once. A changed membership at the provider applies with the next sign-in (R-12). Deleting or changing a local user never affects OIDC sessions with the same name, and vice versa.
+  - **Errors:** the callback redirects to `/login?error=oidc_failed`, `oidc_denied` (no allowed group) or `oidc_cancelled` (`error=access_denied` from the provider); the login page shows a text for each. The reason is logged without tokens or secrets. Requests to the provider time out after 10 s.
+  - **Logout:** if the provider's discovery document has an `end_session_endpoint`, the logout response (FR-017) contains the URL with `client_id` and `post_logout_redirect_uri=<PUBLIC_URL>/login`.
+  - The discovery document and the JWKS are cached for one hour; the JWKS is reloaded on an unknown key ID, at most once per minute.
+- **Acceptance criteria:**
+  - [x] Given OpenID Connect is configured, when I open the login page, then the local form and below it a button with the configured label are shown; without OpenID Connect there is no button.
+  - [x] Given I sign in successfully at the provider, when it redirects back, then I am logged in as `<name> (oidc)` on the page I requested, and the browser holds only the `cnc_session` cookie, no provider token.
+  - [x] Given `OIDC_ALLOWED_GROUPS=ops` and I am not in `ops`, when I sign in at the provider, then the login page says that I have no access and no session exists.
+  - [x] Given the groups claim is missing in the ID token but present in UserInfo, when I sign in, then the groups from UserInfo are used.
+  - [x] Given a callback with a wrong `state`, without the flow cookie, or with an ID token that has a wrong signature, issuer, audience or nonce, or is expired, when it is processed, then no session is created and the login page shows the failure.
+  - [x] Given I cancel at the provider, when it redirects back with `error=access_denied`, then the login page says the sign-in was cancelled.
+  - [x] Given an OIDC session, when the app restarts with OpenID Connect switched off or with `OIDC_ALLOWED_GROUPS` no longer containing my groups, then my next request gets HTTP 401.
+  - [x] Given an OIDC session and a provider with `end_session_endpoint`, when I log out, then the browser is sent to the provider's logout with `post_logout_redirect_uri=<PUBLIC_URL>/login`.
+  - [x] Given `OIDC_ISSUER_URL` without `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` or `PUBLIC_URL`, when the app starts, then it stops with an error naming the missing variables.
+  - [x] Given the provider is unreachable, when I click the button, then the login page shows the failure and the local login still works.
+  - [x] Given a local user `alice` and an OIDC user `alice`, when the local `alice` is deleted, then the OIDC session of `alice` stays valid.
+  - [x] Given a real provider (Dex), when the whole flow runs, then the user is logged in (interoperability test).
+- **Clarifications (v0.27):** In the login dialog for an expired session (FR-017), the OpenID Connect sign-in runs in a popup that returns to `/oidc-done`, reports to the main window and closes, so unsaved changes are kept; a blocked or closed popup is reported. Only the allowed groups are stored in the session (none without `OIDC_ALLOWED_GROUPS`). Dependency: pyjwt with cryptography (`docs/dependencies.md`). Implemented in `backend/app/auth/oidc.py`, `backend/app/api/auth.py`; tests against an in-process provider (`tests/auth/test_oidc.py`) and Dex v2.46 in Docker (`tests/auth/test_oidc_dex.py`).
+- **Dependencies:** FR-017, NFR-018, DEP-013
+
 ---
 
 ## 5. Non-functional Requirements
@@ -474,7 +506,7 @@ All logged-in users are equal: there are no roles, and every user sees and edits
 |--------|-------------|----------------|-----------|
 | Configuration | A saved NoCloud configuration, structured according to the Pydantic model (FR-004) | ID (UUID), name, basics, network, packages, files, bootcmd, runcmd, users, groups, SSH, disks, additional settings (FR-014), revision, created/modified timestamps | – |
 | User | An app user (FR-018); not to be confused with the VM users of a configuration (FR-010) | ID (UUIDv5 of the username, DS-009), username, password hash (NFR-018), created/modified timestamps | has sessions |
-| Session | A login session (FR-017) | ID (derived from the SHA-256 hash of the token, the token itself is not stored), username, created timestamp (login), modified timestamp (last activity) | belongs to a user |
+| Session | A login session (FR-017, FR-020) | ID (derived from the SHA-256 hash of the token, the token itself is not stored), kind (`local` or `oidc`), username (display name for OIDC), for OIDC also subject, issuer and allowed groups; created timestamp (login), modified timestamp (last activity) | belongs to a local user, or to a person at the OpenID Connect provider (no record) |
 
 _The structured model is stored, not the rendered YAML. The YAML is generated from it for preview and download._
 
@@ -489,7 +521,7 @@ _Generated images are not a persistent entity; they are created on every downloa
 |-------|--------|---------|----------------------|
 | UI-01 | Configuration editor | Form with collapsible sections (top) and live YAML preview with tabs (bottom), switchable to YAML editing; save button; download button with format selection | FR-002 to FR-014 |
 | UI-02 | Configuration list | Start page: list of saved configurations with search, sorting and actions (new, open, rename, duplicate, delete) | FR-015 |
-| UI-03 | Login | Username and password; shown without a session, and as a dialog when a session expires while working | FR-017 |
+| UI-03 | Login | Username and password, and a button for the OpenID Connect provider if configured; shown without a session, and as a dialog when a session expires while working | FR-017, FR-020 |
 | UI-04 | User list | Users with creation date; actions: add, set password, delete | FR-018 |
 
 ### 7.2 Design Guidelines
@@ -579,6 +611,7 @@ There are two delivery paths (OQ-05):
 | DEP-010 | The container image is built on every push to `main` and published to the GitHub Container Registry as `ghcr.io/alirionx/cloudinit-nocloud-configurator:main` plus an immutable tag `sha-<commit>`. _Implemented (v0.22): `.github/workflows/docker-image.yml`._ | Should |
 | DEP-011 | Together with the GitHub release (DEP-009), the packaged chart is pushed as OCI artifact to the GitHub Container Registry: `oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator`, tag = chart version (under `charts/`, so it does not clash with the container image of DEP-010). Both targets are checked separately: a chart version that already has a GitHub release but is missing in the registry is pushed without a version bump. Installation: `helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version <version>`. The package has to be set to public once in the GitHub package settings. _Implemented (v0.25): `.github/workflows/chart-release.yml`._ | Should |
 | DEP-012 | Authentication in all delivery paths (FR-017 to FR-019, section 8.6). **Helm:** values `auth.enabled` (default `true`), `auth.initialUsername` (default `admin`), `auth.existingSecret` (key `auth.passwordKey`, default `password`), `auth.cookieSecure` (default `true`), `auth.sessionIdleHours`, `auth.sessionMaxHours`. Without `existingSecret`, the chart generates a Secret `<fullname>-auth` with a random initial password that stays stable across upgrades (like DEP-003); `NOTES.txt` shows how to read it, and warns if an Ingress without TLS is combined with `auth.cookieSecure=true`. **Plain manifests** (DEP-001): both variants contain no password and reference a Secret `cloudinit-nocloud-configurator-auth` that is created beforehand (documented command). **Docker Compose** (DS-008): `AUTH_INITIAL_USERNAME`/`AUTH_INITIAL_PASSWORD`/`AUTH_COOKIE_SECURE` from `.env` with documented defaults. **Scripts** (`smoke-test.sh`, `kind-test.sh`, `boot-test.sh`) log in before calling the API; `boot-test.sh` takes `APP_USER`/`APP_PASSWORD`. _Implemented (v0.26); chart version 0.2.0._ | Should |
+| DEP-013 | OpenID Connect in the Helm chart (FR-020): values `publicUrl` and `auth.oidc.*` (`issuerUrl`, `clientId`, `existingSecret` with key `clientSecretKey` (default `clientSecret`), `scopes`, `usernameClaim`, `groupsClaim`, `allowedGroups`, `buttonLabel`); OpenID Connect is active when `auth.oidc.issuerUrl` is set. The chart refuses to render without `existingSecret`, `clientId` or `publicUrl` (clear error message); the client secret never appears in values. `NOTES.txt` shows the redirect URI to register at the provider. The plain manifests (DEP-001) stay without OpenID Connect. _Implemented (v0.27); checked in `scripts/kind-test.sh` (scenario 6)._ | Should |
 
 ### 8.5 Selection of Libraries and Tools
 
@@ -608,6 +641,14 @@ Every dependency (Python, JavaScript, system packages in the container) must mee
 | `AUTH_INITIAL_PASSWORD` | Password of the initial user, only used while no user exists (from a **Secret** in K8s) | – |
 | `AUTH_SESSION_IDLE_HOURS` | Session expires after this many hours without requests | `12` |
 | `AUTH_SESSION_MAX_HOURS` | Session expires at the latest this many hours after login | `168` |
+| `PUBLIC_URL` | Public URL of the app, e.g. `https://cloudinit.example.com`; required for OpenID Connect (redirect URI, FR-020) | – |
+| `OIDC_ISSUER_URL` | Issuer of the OpenID Connect provider; OpenID Connect is active when set (FR-020) | – |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Client credentials (secret from a **Secret** in K8s) | – |
+| `OIDC_SCOPES` | Space-separated; `openid` is always added | `openid profile email` |
+| `OIDC_USERNAME_CLAIM` | Claim for the display name (falls back to `email`, then `sub`) | `preferred_username` |
+| `OIDC_GROUPS_CLAIM` | Claim with the groups; dotted paths allowed | `groups` |
+| `OIDC_ALLOWED_GROUPS` | Comma-separated; empty = everyone the provider authenticates | – |
+| `OIDC_BUTTON_LABEL` | Text of the button on the login page | `Sign in with OIDC` |
 | `AUTH_COOKIE_SECURE` | Send the session cookie only via HTTPS; `false` for plain HTTP outside `localhost` | `true` |
 
 ---
@@ -633,6 +674,8 @@ Every dependency (Python, JavaScript, system packages in the container) must mee
 | R-09 | cloud-init's JSON schema rejects valid settings (numeric `fs_setup` partitions, FR-012) | cloud-init logs a schema warning at boot although the configuration works | Known false positive filtered in the app's schema check; behavior verified by booting Debian 13 (`scripts/boot-test.sh`); revisit when cloud-init fixes its schema |
 | R-10 | Released charts (DEP-009) point to the moving image tag `main` | A chart release installs whatever `main` currently is; not reproducible, a later push can change a running setup on pod restart | For reproducible installs set `image.tag=sha-<commit>` (DEP-010); introduce versioned image tags when releases become relevant |
 | R-11 | The login limit (NFR-019) is counted per app process | With n replicas, an attacker gets up to n × 5 attempts per username and window | Acceptable for the intended scale; strong passwords (12+ characters, FR-018); an upstream rate limit (Ingress) can be added |
+| R-12 | OIDC users have no record (FR-020); a single person cannot be locked out in the app | A person removed at the provider keeps an existing session until it expires | Membership is checked at every sign-in; sessions end after `AUTH_SESSION_IDLE_HOURS` / `AUTH_SESSION_MAX_HOURS`; changing `OIDC_ALLOWED_GROUPS` or switching OpenID Connect off ends sessions at once |
+| R-13 | An `http://` issuer (e.g. a local Dex for tests) is accepted | Tokens and discovery could be tampered with in transit | A warning is logged at startup for an `http://` issuer; the ID token signature is always checked; use `https://` in production |
 | R-08 | A library in use is no longer maintained | Security issues, incompatibilities, costly migration | Selection criteria (8.5), DB abstraction (NFR-009) and regular dependency reviews (NFR-016, LIB-006) |
 
 ---
@@ -646,7 +689,7 @@ Every dependency (Python, JavaScript, system packages in the container) must mee
 | OQ-03 | Which document database? | Decided (v0.3) | TinyDB for local/dev, CouchDB for production; selected via environment variable (section 8.3). |
 | OQ-04 | Should generated images be stored (for how long?) or generated on every download? | Decided (v0.4) | Generate on the fly on every download, store nothing. Seed images are small and quick to build; the app stays stateless and needs no file storage. |
 | OQ-05 | Kubernetes delivery as plain manifests, Kustomize or Helm chart? | Decided (v0.8) | Manifests for the default setup, Helm chart for customized deployments (e.g. with CouchDB). Details in section 8.4. |
-| OQ-06 | Is user management / login required (single user, multi-user, SSO)? | Decided (v0.9), revised (v0.26) | v0.9: not for now, access control upstream. **v0.26 (product owner):** optional login with username and password (FR-017 to FR-019): users managed in the UI, initial user from a Secret, sessions in the datastore, no roles, all users see all configurations, switchable via `AUTH_ENABLED` (default on). SSO and roles stay out of scope. |
+| OQ-06 | Is user management / login required (single user, multi-user, SSO)? | Decided (v0.9), revised (v0.26) | v0.9: not for now, access control upstream. **v0.26 (product owner):** optional login with username and password (FR-017 to FR-019): users managed in the UI, initial user from a Secret, sessions in the datastore, no roles, all users see all configurations, switchable via `AUTH_ENABLED` (default on). SSO and roles stay out of scope. **v0.27 (product owner):** additionally sign-in with one OpenID Connect provider (FR-020), configured via environment variables, optional allowed groups, no user records for OIDC users, local login always available. |
 | OQ-07 | Should users be able to add YAML for cloud-init modules not covered by the form and edit the preview directly (YAML back into the form)? | Decided (v0.6) | Yes: manual YAML editing with round trip to the form, modeled on Rancher (FR-014). Unknown keys are kept as "additional settings"; no separate free-text field. |
 | OQ-08 | Which network scope: Ethernet interfaces only, or also bonds, bridges and VLANs? | Decided (v0.10) | NICs (Ethernet) and bridges. Bonds and VLANs not in the form, only via YAML editing (FR-014). |
 | OQ-09 | Which distributions run **in the target VMs** that boot the seed drive? _Not to be confused with the base image of the app container (section 8.2)._ | Decided (v0.14) | Debian. Package names, admin group (`sudo`) and UI hints follow Debian; other distributions are not specifically supported. |
@@ -660,7 +703,7 @@ Every dependency (Python, JavaScript, system packages in the container) must mee
 |---------|---------------------------|-------------|
 | MVP (v1.0) | All requirements with priority **Must**: FR-001 to FR-016; NFR-001 to NFR-005, NFR-007, NFR-009, NFR-010, NFR-012, NFR-014, NFR-015, NFR-017; DS-001, DS-002, DS-004, DS-006, DS-007; DEP-001 to DEP-005 | _not set_ |
 | v1.1 | Remaining **Should** and **Could** requirements: NFR-006, NFR-008, NFR-011, NFR-013, NFR-016; DS-003, DS-005, DS-008; DEP-006 to DEP-008 (earlier where cheap to include) | _not set_ |
-| v1.2 | Authentication: FR-017 to FR-019, NFR-018, NFR-019, DS-009, DEP-012 | _not set_ |
+| v1.2 | Authentication: FR-017 to FR-020, NFR-018, NFR-019, DS-009, DEP-012, DEP-013 | _not set_ |
 
 _Note: FR-015 relies on DS-003 for conflict detection. DS-003 (and NFR-008) are implemented in the MVP (v0.17), so the 409 acceptance criterion is not deferred._
 
