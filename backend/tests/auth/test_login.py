@@ -85,9 +85,11 @@ def test_cookie_without_secure_flag_when_disabled(make_client):
 
 def test_session_endpoint_reports_the_user(client: TestClient):
     """FR-017: GET /api/auth/session tells the frontend whether a user is logged in."""
-    assert client.get("/api/auth/session").json() == {"auth_enabled": True, "username": None}
+    expected = {"auth_enabled": True, "username": None, "kind": None, "oidc_label": None}
+    assert client.get("/api/auth/session").json() == expected
     login(client, "alice", ALICE_PASSWORD)
-    assert client.get("/api/auth/session").json() == {"auth_enabled": True, "username": "alice"}
+    expected.update(username="alice", kind="local")
+    assert client.get("/api/auth/session").json() == expected
 
 
 @pytest.mark.parametrize("username", ["ALICE", " Alice "])
@@ -127,10 +129,12 @@ def test_unknown_user_is_verified_against_a_dummy_hash(alice: TestClient, monkey
 
 
 def test_logout_invalidates_the_cookie(alice: TestClient):
-    """FR-017: after logout, the old cookie value no longer grants access."""
+    """FR-017: after logout, the old cookie value no longer grants access. A local session
+    has no end-session URL (v0.27, FR-020)."""
     token = alice.cookies[COOKIE_NAME]
     response = alice.post("/api/auth/logout")
-    assert response.status_code == 204
+    assert response.status_code == 200
+    assert response.json() == {"end_session_url": None}
     assert COOKIE_NAME not in alice.cookies
     alice.cookies.set(COOKIE_NAME, token)
     assert alice.get("/api/configurations").status_code == 401
@@ -138,7 +142,7 @@ def test_logout_invalidates_the_cookie(alice: TestClient):
 
 def test_logout_without_session_succeeds(client: TestClient):
     """FR-017: logging out twice is harmless."""
-    assert client.post("/api/auth/logout").status_code == 204
+    assert client.post("/api/auth/logout").status_code == 200
 
 
 def test_session_expires_after_idle_timeout(alice: TestClient, clock: Clock):

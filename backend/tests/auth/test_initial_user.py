@@ -107,13 +107,18 @@ def test_authentication_can_be_disabled(make_client, caplog):
     client = make_client(auth_enabled=False)
     assert "Authentication disabled" in caplog.text
     assert client.get("/api/configurations").status_code == 200
-    assert client.get("/api/auth/session").json() == {"auth_enabled": False, "username": None}
+    assert client.get("/api/auth/session").json() == {
+        "auth_enabled": False,
+        "username": None,
+        "kind": None,
+        "oidc_label": None,
+    }
     login_response = client.post(
         "/api/auth/login", json={"username": "alice", "password": ALICE_PASSWORD}
     )
     assert login_response.status_code == 404
     assert client.get("/api/users").status_code == 404
-    assert client.post("/api/auth/logout").status_code == 204
+    assert client.post("/api/auth/logout").status_code == 200
 
 
 def test_authentication_is_enabled_by_default(monkeypatch):

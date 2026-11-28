@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from app.api.auth import DISABLED, Auth, CurrentSession
 from app.auth.rules import Password, Username, normalize_username
-from app.auth.sessions import Session
+from app.auth.sessions import LOCAL, Session
 from app.auth.users import User, UserExistsError, UserNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -94,7 +94,8 @@ async def delete_user(username: PathUsername, auth: Auth, current: CurrentSessio
     """A user cannot delete themselves, so at least one user always remains."""
     name = str(normalize_username(username))
     session = _session(current)
-    if name == session.username:
+    # An OIDC user with the same name is someone else (FR-020).
+    if name == session.username and session.kind == LOCAL:
         raise HTTPException(status.HTTP_409_CONFLICT, "You cannot delete yourself.")
     try:
         await auth.users.delete(name)

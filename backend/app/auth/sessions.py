@@ -28,10 +28,31 @@ def session_id(token: str) -> str:
     return str(uuid.UUID(bytes=digest[:16]))
 
 
+LOCAL = "local"
+OIDC = "oidc"
+
+
 @dataclass(frozen=True)
 class Session:
     id: str
     username: str
+    # `local` (FR-017) or `oidc` (FR-020); OIDC sessions also hold the person's identity.
+    kind: str = LOCAL
+    subject: str | None = None
+    issuer: str | None = None
+    groups: tuple[str, ...] = ()
+
+
+def _session(document: Document) -> Session:
+    data = document.data
+    return Session(
+        id=document.id,
+        username=data["username"],
+        kind=data.get("kind", LOCAL),
+        subject=data.get("subject"),
+        issuer=data.get("issuer"),
+        groups=tuple(data.get("groups", ())),
+    )
 
 
 class SessionStore:
@@ -43,10 +64,20 @@ class SessionStore:
     def _expired(self, document: Document, now: datetime) -> bool:
         return now - document.modified_at > self._idle or now - document.created_at > self._max
 
-    async def create(self, username: str) -> str:
+    async def create(
+        self,
+        username: str,
+        kind: str = LOCAL,
+        subject: str | None = None,
+        issuer: str | None = None,
+        groups: list[str] | None = None,
+    ) -> str:
         """Start a session and return its token (for the cookie only)."""
         token = secrets.token_urlsafe(TOKEN_BYTES)
-        await self._repository.create({"username": username}, document_id=session_id(token))
+        data: dict[str, object] = {"username": username, "kind": kind}
+        if kind == OIDC:
+            data.update(subject=subject, issuer=issuer, groups=list(groups or []))
+        await self._repository.create(data, document_id=session_id(token))
         return token
 
     async def resolve(self, token: str | None) -> Session | None:
@@ -68,7 +99,7 @@ class SessionStore:
                 pass  # touched concurrently by another request
             except NotFoundError:
                 return None  # logged out concurrently
-        return Session(id=document.id, username=document.data["username"])
+        return _session(document)
 
     async def _delete(self, document_id: str) -> None:
         with contextlib.suppress(NotFoundError):
@@ -79,9 +110,12 @@ class SessionStore:
             await self._delete(session_id(token))
 
     async def delete_for_user(self, username: str, keep: str | None = None) -> None:
-        """End all sessions of a user (FR-018), except the session with ID `keep`."""
+        """End all sessions of a local user (FR-018), except the session with ID `keep`.
+        OIDC sessions with the same name belong to someone else (FR-020)."""
         for document in await self._repository.list():
-            if document.data.get("username") == username and document.id != keep:
+            data = document.data
+            local = data.get("kind", LOCAL) == LOCAL
+            if local and data.get("username") == username and document.id != keep:
                 await self._delete(document.id)
 
     async def delete_expired(self) -> None:

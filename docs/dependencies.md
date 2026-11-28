@@ -18,8 +18,15 @@ Review this list for every release.
 | pyyaml | Rendering the NoCloud YAML files (FR-001, FR-004) | MIT | YAML organization |
 | jsonschema | Validation against the cloud-init JSON schemas (NFR-008, FR-014) | MIT | python-jsonschema organization |
 | httpx2 | Async HTTP client for the CouchDB API; also used by FastAPI's `TestClient` (successor of `httpx` recommended by Starlette) | BSD-3-Clause | Pydantic organization |
+| pyjwt (extra `crypto`) | Validation of OpenID Connect ID tokens against the provider's JWKS (FR-020); the flow itself uses httpx2 | MIT | jpadilla and co-maintainers |
+| cryptography | Signature algorithms for pyjwt (RSA, EC, EdDSA) | Apache-2.0 OR BSD-3-Clause | Python Cryptographic Authority (PyCA) |
 
-Notable transitive dependencies: `pydantic` (MIT), `starlette` (BSD-3-Clause).
+Notable transitive dependencies: `pydantic` (MIT), `starlette` (BSD-3-Clause), `cffi` (MIT, for cryptography).
+
+OpenID Connect (FR-020): `Authlib` was not chosen because its HTTP integration needs `httpx`
+next to `httpx2`, and its own JOSE module is deprecated in favour of `joserfc` (essentially a
+single maintainer, LIB-003). pyjwt (releases 2.14/2.15 in 2026-09) and cryptography (50.x in
+2026) meet LIB-001 to LIB-005; app passwords keep using `hashlib.scrypt` (NFR-018).
 
 CouchDB is accessed via its documented HTTP API instead of a client library: the only
 async Python client, `aiocouch`, had no release within the last 12 months (LIB-002).

@@ -1,12 +1,13 @@
-"""Login, logout and the session check of every protected request (FR-017, FR-019)."""
+"""Login, logout and the session check of every protected request (FR-017, FR-019, FR-020)."""
 
 import logging
 from dataclasses import dataclass
 
 from app.auth.limiter import LoginLimiter
+from app.auth.oidc import Identity, OidcProvider
 from app.auth.passwords import DUMMY_HASH, verify_password
 from app.auth.rules import USERNAME_PATTERN, normalize_username
-from app.auth.sessions import Session, SessionStore
+from app.auth.sessions import OIDC, Session, SessionStore
 from app.auth.users import UserExistsError, UserStore
 from app.repository import Datastore
 from app.settings import Settings
@@ -41,14 +42,54 @@ def _for_log(username: str) -> str:
     return repr(username[:64])
 
 
+class OidcAccessDeniedError(Exception):
+    """FR-020: the person is in none of the allowed groups."""
+
+
 class AuthService:
-    def __init__(self, settings: Settings, datastore: Datastore) -> None:
+    def __init__(
+        self, settings: Settings, datastore: Datastore, oidc: OidcProvider | None = None
+    ) -> None:
         self.settings = settings
         self.users = UserStore(datastore.users)
         self.sessions = SessionStore(
             datastore.sessions, settings.auth_session_idle_hours, settings.auth_session_max_hours
         )
         self.limiter = LoginLimiter()
+        self.oidc = oidc if settings.oidc_enabled else None
+        self._allowed_groups = settings.oidc_allowed_group_list
+
+    def _groups_allowed(self, groups: list[str] | tuple[str, ...]) -> list[str]:
+        """The groups that grant access (all of them without OIDC_ALLOWED_GROUPS)."""
+        if not self._allowed_groups:
+            return list(groups)
+        return [group for group in groups if group in self._allowed_groups]
+
+    async def login_oidc(self, identity: Identity) -> LoginResult:
+        """FR-020: a session for a person authenticated by the provider; no user record."""
+        # Only the groups that grant access are kept; none without OIDC_ALLOWED_GROUPS.
+        groups = self._groups_allowed(identity.groups) if self._allowed_groups else []
+        if self._allowed_groups and not groups:
+            logger.warning(
+                "OIDC sign-in of %s (sub %s) denied: no allowed group",
+                _for_log(identity.name),
+                _for_log(identity.subject),
+            )
+            raise OidcAccessDeniedError(identity.subject)
+        await self.sessions.delete_expired()
+        token = await self.sessions.create(
+            identity.name,
+            kind=OIDC,
+            subject=identity.subject,
+            issuer=identity.issuer,
+            groups=groups,
+        )
+        logger.info(
+            "OIDC sign-in succeeded for %s (sub %s)",
+            _for_log(identity.name),
+            _for_log(identity.subject),
+        )
+        return LoginResult(token=token, username=identity.name)
 
     @property
     def enabled(self) -> bool:
@@ -100,4 +141,19 @@ class AuthService:
         await self.sessions.delete(token)
 
     async def session(self, token: str | None) -> Session | None:
-        return await self.sessions.resolve(token)
+        session = await self.sessions.resolve(token)
+        if session is not None and session.kind == OIDC and not self._oidc_session_valid(session):
+            # FR-020: OIDC switched off, another provider, or the groups are no longer allowed.
+            await self.sessions.delete(token)
+            return None
+        return session
+
+    def _oidc_session_valid(self, session: Session) -> bool:
+        if self.oidc is None or session.issuer != self.oidc.issuer:
+            return False
+        return not self._allowed_groups or bool(self._groups_allowed(session.groups))
+
+    async def end_session_url(self, session: Session | None) -> str | None:
+        if session is None or session.kind != OIDC or self.oidc is None:
+            return None
+        return await self.oidc.end_session_url()

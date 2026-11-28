@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx2
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.docs import get_swagger_ui_html
@@ -12,6 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from app import health, images
 from app.api import auth, configurations, defaults, parse, preview, users
+from app.auth.oidc import OidcProvider
 from app.auth.service import AuthService
 from app.configurations.sections.users import PasswordHashingError
 from app.configurations.service import ConfigurationInvalidError
@@ -28,8 +30,13 @@ from app.settings import Settings
 logger = logging.getLogger(__name__)
 
 
-def create_app(settings: Settings | None = None, datastore: Datastore | None = None) -> FastAPI:
-    """Build the app. `datastore` overrides the one selected by the settings (tests)."""
+def create_app(
+    settings: Settings | None = None,
+    datastore: Datastore | None = None,
+    oidc_client: httpx2.AsyncClient | None = None,
+) -> FastAPI:
+    """Build the app. `datastore` overrides the one selected by the settings, `oidc_client`
+    the HTTP client for the OpenID Connect provider (tests)."""
     settings = settings or Settings()
 
     @asynccontextmanager
@@ -38,7 +45,8 @@ def create_app(settings: Settings | None = None, datastore: Datastore | None = N
         store = datastore or create_datastore(settings)
         app.state.datastore = store
         app.state.repository = store.configurations
-        app.state.auth = AuthService(settings, store)
+        oidc = OidcProvider(settings, oidc_client) if settings.oidc_enabled else None
+        app.state.auth = AuthService(settings, store, oidc)
         _log_auth_settings(settings)
         health.register_readiness_check(app, "datastore", store.check)
         health.register_readiness_check(app, "image-tools", _check_image_tools)
@@ -54,6 +62,8 @@ def create_app(settings: Settings | None = None, datastore: Datastore | None = N
         try:
             yield
         finally:
+            if oidc is not None:
+                await oidc.close()
             await store.close()
 
     # The docs are served by `_add_docs` (local assets, NFR-012); ReDoc is disabled.
@@ -85,10 +95,16 @@ def _log_auth_settings(settings: Settings) -> None:
         logger.warning(
             "Authentication disabled (AUTH_ENABLED=false): protect the app upstream (FR-019)"
         )
-    elif settings.auth_initial_password is None:
+    elif settings.auth_initial_password is None and not settings.oidc_enabled:
         logger.warning(
             "AUTH_INITIAL_PASSWORD is not set: if no user exists yet, nobody can log in (FR-019)"
         )
+    if not settings.auth_enabled and settings.oidc_issuer_url:
+        logger.warning("OIDC_* settings ignored: authentication is disabled (FR-020)")
+    if settings.oidc_enabled:
+        logger.info("OpenID Connect sign-in via %s (FR-020)", settings.oidc_issuer_url)
+        if str(settings.oidc_issuer_url).startswith("http://"):
+            logger.warning("OIDC_ISSUER_URL uses plain http://: use https:// in production (R-13)")
 
 
 async def _check_image_tools() -> None:
