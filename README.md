@@ -97,12 +97,12 @@ kubectl -n cloudinit-nocloud-configurator port-forward svc/cloudinit-nocloud-con
 A second variant with CouchDB and two replicas is in `deploy/k8s/couchdb/`; it needs a Secret
 with the CouchDB credentials first (see [deploy/README.md](deploy/README.md#plain-manifests)).
 
-Helm chart from a [release](https://github.com/alirionx/cloudinit-nocloud-configurator/releases),
-here with CouchDB installed alongside and two app replicas:
+Helm chart from ghcr.io (also attached to each
+[release](https://github.com/alirionx/cloudinit-nocloud-configurator/releases)), here with CouchDB
+installed alongside and two app replicas:
 
 ```sh
-helm install cnc \
-  https://github.com/alirionx/cloudinit-nocloud-configurator/releases/download/chart-v0.1.1/cloudinit-nocloud-configurator-0.1.1.tgz \
+helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.1.1 \
   -n cloudinit --create-namespace \
   --set couchdb.enabled=true --set replicaCount=2
 ```

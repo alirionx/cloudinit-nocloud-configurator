@@ -1,8 +1,8 @@
 # Requirements Specification: cloudinit-nocloud-configurator
 
 > **Status:** MVP implemented (steps 1–8)
-> **Version:** 0.24
-> **Last updated:** 2026-10-15
+> **Version:** 0.25
+> **Last updated:** 2026-11-28
 > **Owner:** Daniel Quilitzsch
 
 ---
@@ -26,6 +26,7 @@
 | 0.13    | 2026-10-15 | App name set: cloudinit-nocloud-configurator | Claude |
 | 0.14    | 2026-10-15 | OQ-09 decided: Debian as target OS of the VMs; FR-007, FR-010, assumptions and R-06 updated | Claude |
 | 0.15    | 2026-10-15 | Problem statement (1.2) refined; NFR-015/NFR-016 on established, actively maintained open-source libraries added (criteria in 8.5); R-08 added; `genisoimage` removed | Claude |
+| 0.25    | 2026-11-28 | DEP-011 added: the released Helm chart is also pushed as OCI artifact to ghcr.io (`oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator`) | Claude |
 | 0.24    | 2026-10-16 | DEP-001 changed by the product owner: plain manifests in two variants (TinyDB, CouchDB); CouchDB variant uses a pre-created Secret; generated manifests no longer carry Helm labels | Daniel Quilitzsch |
 | 0.23    | 2026-10-15 | FR-016 changed by the product owner: dark theme is the default; visual refresh (sidebar navigation, teal/salmon accents, rounded cards, font Inter) in 7.2 | Daniel Quilitzsch |
 | 0.22    | 2026-10-15 | DEP-009 (Helm chart as GitHub release artifact, version from `Chart.yaml`, image tag `main`) and DEP-010 (container image on ghcr.io, already implemented) added; R-10 added | Claude |
@@ -497,6 +498,7 @@ There are two delivery paths (OQ-05):
 | DEP-008 | The Helm chart is checked with `helm lint`. _Implemented (v0.21): `helm lint --strict` in CI._ | Should |
 | DEP-009 | The Helm chart is published as a release artifact: on every push to `main`, if the version in `Chart.yaml` has no release yet, the chart is linted, packaged (`cloudinit-nocloud-configurator-<version>.tgz` plus SHA-256 checksum) and attached to a new GitHub release with the tag `chart-v<version>`. Chart changes that should be released require a version bump in `Chart.yaml`. The released chart keeps the image tag `main` (see R-10). _Implemented (v0.22): `.github/workflows/chart-release.yml`._ | Should |
 | DEP-010 | The container image is built on every push to `main` and published to the GitHub Container Registry as `ghcr.io/alirionx/cloudinit-nocloud-configurator:main` plus an immutable tag `sha-<commit>`. _Implemented (v0.22): `.github/workflows/docker-image.yml`._ | Should |
+| DEP-011 | Together with the GitHub release (DEP-009), the packaged chart is pushed as OCI artifact to the GitHub Container Registry: `oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator`, tag = chart version (under `charts/`, so it does not clash with the container image of DEP-010). Both targets are checked separately: a chart version that already has a GitHub release but is missing in the registry is pushed without a version bump. Installation: `helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version <version>`. The package has to be set to public once in the GitHub package settings. _Implemented (v0.25): `.github/workflows/chart-release.yml`._ | Should |
 
 ### 8.5 Selection of Libraries and Tools
 

@@ -1,8 +1,14 @@
-# Publishes the Helm chart as a GitHub release artifact (DEP-009).
+# Publishes the Helm chart as a GitHub release artifact (DEP-009) and as OCI artifact on
+# ghcr.io (DEP-011).
 #
 # On every push to main that touches the chart: if the version in Chart.yaml has no release
-# yet, the chart is linted, packaged and attached to a new release "chart-v<version>".
-# To release chart changes, bump `version` in Chart.yaml.
+# yet, the chart is linted, packaged and attached to a new release "chart-v<version>"; if it is
+# missing in the registry, it is pushed to oci://ghcr.io/<owner>/charts/<chart>:<version>.
+# Both targets are checked separately, so a version released before DEP-011 is pushed without
+# a version bump. To release chart changes, bump `version` in Chart.yaml.
+#
+# The OCI package lives under charts/ (the same name would clash with the container image). A
+# new package starts private: set it to public once in the package settings, like the image.
 name: Helm chart release
 
 on:
@@ -18,6 +24,7 @@ concurrency:
 
 permissions:
   contents: write
+  packages: write
 
 env:
   CHART: deploy/helm/cloudinit-nocloud-configurator
@@ -34,28 +41,52 @@ jobs:
         with:
           version: v3.19.0
 
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
       - name: Determine version
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          name="$(helm show chart "$CHART" | awk '/^name:/ {print $2}')"
           version="$(helm show chart "$CHART" | awk '/^version:/ {print $2}')"
           tag="chart-v${version}"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          registry="oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "registry=$registry"
+            echo "ref=$registry/$name"
+          } >> "$GITHUB_OUTPUT"
+
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Release $tag already exists. Bump 'version' in Chart.yaml to publish chart changes."
+            release_exists=true
           else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            release_exists=false
+          fi
+          if helm show chart "$registry/$name" --version "$version" >/dev/null 2>&1; then
+            oci_exists=true
+          else
+            oci_exists=false
+          fi
+          echo "release_exists=$release_exists" >> "$GITHUB_OUTPUT"
+          echo "oci_exists=$oci_exists" >> "$GITHUB_OUTPUT"
+          if [ "$release_exists" = true ] && [ "$oci_exists" = true ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Chart $version is already released and in $registry. Bump 'version' in Chart.yaml to publish chart changes."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Lint
-        if: steps.version.outputs.exists == 'false'
+        if: steps.version.outputs.publish == 'true'
         run: helm lint "$CHART" --strict
 
       - name: Package
-        if: steps.version.outputs.exists == 'false'
+        if: steps.version.outputs.publish == 'true'
         id: package
         run: |
           mkdir -p dist
@@ -65,19 +96,33 @@ jobs:
           sha256sum "${file#./}" > "${file#./}.sha256"
           echo "file=dist/${file#./}" >> "$GITHUB_OUTPUT"
 
+      - name: Push chart to ghcr.io (OCI)
+        if: steps.version.outputs.publish == 'true' && steps.version.outputs.oci_exists == 'false'
+        env:
+          FILE: ${{ steps.package.outputs.file }}
+          REGISTRY: ${{ steps.version.outputs.registry }}
+        run: helm push "$FILE" "$REGISTRY"
+
       - name: Create release
-        if: steps.version.outputs.exists == 'false'
+        if: steps.version.outputs.publish == 'true' && steps.version.outputs.release_exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           TAG: ${{ steps.version.outputs.tag }}
+          REF: ${{ steps.version.outputs.ref }}
           FILE: ${{ steps.package.outputs.file }}
         run: |
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
           cat > notes.md <<NOTES
           Helm chart \`cloudinit-nocloud-configurator\` ${VERSION}.
 
-          Install directly from this release:
+          Install from ghcr.io:
+
+          \`\`\`sh
+          helm install cnc ${REF} --version ${VERSION} -n cloudinit --create-namespace
+          \`\`\`
+
+          Or directly from this release:
 
           \`\`\`sh
           helm install cnc ${base}/$(basename "$FILE") -n cloudinit --create-namespace

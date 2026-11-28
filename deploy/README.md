@@ -46,7 +46,14 @@ to Helm, delete the namespace (or the resources) and install the chart.
 
 ## Helm chart
 
-From a GitHub release (DEP-009), without cloning the repository:
+From ghcr.io (DEP-011), without cloning the repository:
+
+```sh
+helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.1.1 \
+  -n cloudinit --create-namespace
+```
+
+The same chart is attached to each GitHub release (DEP-009):
 
 ```sh
 helm install cnc \
@@ -140,8 +147,13 @@ See `values.yaml` for all options.
 
 `.github/workflows/chart-release.yml` runs on every push to `main` that changes the chart. If the
 `version` in `Chart.yaml` has no release yet, it lints and packages the chart and creates the
-GitHub release `chart-v<version>` with the `.tgz` and its SHA-256 checksum. To publish chart
-changes, bump `version` in `Chart.yaml` (semantic versioning) in the same commit.
+GitHub release `chart-v<version>` with the `.tgz` and its SHA-256 checksum. If the version is not
+in the registry yet, it pushes the chart to `oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator`
+(tag = chart version). Both targets are checked separately. To publish chart changes, bump
+`version` in `Chart.yaml` (semantic versioning) in the same commit.
+
+The OCI package starts private: set its visibility to public once in the GitHub package settings
+(`charts/cloudinit-nocloud-configurator`), like the container image.
 
 ## Maintaining the manifests
 
