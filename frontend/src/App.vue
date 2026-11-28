@@ -1,17 +1,29 @@
 <script setup lang="ts">
-// Layout: permanent navigation sidebar (section 7.2) and the routed view.
-import { BookOpen, LayoutList, Moon, Plus, Sun } from '@lucide/vue'
+// Layout: permanent navigation sidebar (section 7.2) and the routed view. The login page
+// (UI-03) is shown without the navigation.
+import { BookOpen, LayoutList, LogOut, Moon, Plus, Sun, UserRound, Users } from '@lucide/vue'
 import { computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppLogo from './components/AppLogo.vue'
+import LoginDialog from './components/LoginDialog.vue'
+import { auth } from './composables/auth'
 import { useThemeSwitch } from './composables/theme'
 
 const { theme, toggle } = useThemeSwitch()
 const dark = computed(() => theme.global.current.value.dark)
+const route = useRoute()
+const router = useRouter()
+const bare = computed(() => route.meta.public === true)
+
+/** FR-017: the login page ends the session, after the editor's unsaved-changes guard. */
+function logOut() {
+  router.push({ name: 'login', query: { logout: '1' } })
+}
 </script>
 
 <template>
   <v-app>
-    <v-navigation-drawer permanent width="248" border="0" class="sidebar" aria-label="Main navigation">
+    <v-navigation-drawer v-if="!bare" permanent width="248" border="0" class="sidebar" aria-label="Main navigation">
       <router-link to="/" class="brand d-flex align-center ga-3 px-5 pt-6 pb-8" aria-label="Home">
         <AppLogo :size="38" />
         <div class="brand-text">
@@ -24,12 +36,20 @@ const dark = computed(() => theme.global.current.value.dark)
         <v-list-subheader class="nav-heading">Seed drives</v-list-subheader>
         <v-list-item :prepend-icon="LayoutList" title="Configurations" to="/" exact rounded="lg" />
         <v-list-item :prepend-icon="Plus" title="New configuration" to="/configurations/new" rounded="lg" />
+        <template v-if="auth.enabled">
+          <v-list-subheader class="nav-heading mt-4">Access</v-list-subheader>
+          <v-list-item :prepend-icon="Users" title="Users" to="/users" rounded="lg" />
+        </template>
         <v-list-subheader class="nav-heading mt-4">Developer</v-list-subheader>
         <v-list-item :prepend-icon="BookOpen" title="API docs" href="/docs" target="_blank" rel="noopener" rounded="lg" />
       </v-list>
 
       <template #append>
         <v-list nav density="comfortable" class="px-3 pb-4">
+          <template v-if="auth.enabled && auth.username">
+            <v-list-item :prepend-icon="UserRound" :title="auth.username" subtitle="Logged in" class="current-user" />
+            <v-list-item :prepend-icon="LogOut" title="Log out" role="button" rounded="lg" @click="logOut" />
+          </template>
           <v-list-item
             :prepend-icon="dark ? Sun : Moon"
             :title="dark ? 'Light mode' : 'Dark mode'"
@@ -45,6 +65,7 @@ const dark = computed(() => theme.global.current.value.dark)
     <v-main>
       <router-view />
     </v-main>
+    <LoginDialog />
   </v-app>
 </template>
 
@@ -115,6 +136,9 @@ const dark = computed(() => theme.global.current.value.dark)
 }
 .sidebar :deep(.v-list-item--active .v-list-item__overlay) {
   opacity: 0;
+}
+.current-user :deep(.v-list-item-title) {
+  font-weight: 600;
 }
 .sidebar :deep(.v-list-item--active .v-icon) {
   color: rgb(var(--v-theme-primary));

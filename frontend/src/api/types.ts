@@ -197,3 +197,16 @@ export interface Defaults {
   configuration: Configuration
   items: ItemTemplates
 }
+
+/** FR-017: GET /api/auth/session. */
+export interface SessionState {
+  auth_enabled: boolean
+  username: string | null
+}
+
+/** FR-018: an app user (not to be confused with the VM `User` of a configuration). */
+export interface AppUser {
+  username: string
+  created_at: string
+  modified_at: string
+}

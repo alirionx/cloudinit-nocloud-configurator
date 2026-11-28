@@ -23,6 +23,7 @@ import { ApiError, type ImageFormat, api } from '../api/client'
 import type { Configuration, FileName, ItemTemplates, StoredConfiguration, YamlError } from '../api/types'
 import SectionPanel from '../components/SectionPanel.vue'
 import YamlPreview from '../components/YamlPreview.vue'
+import { ensureSession } from '../composables/auth'
 import AdditionalSection from '../components/sections/AdditionalSection.vue'
 import BasicsSection from '../components/sections/BasicsSection.vue'
 import CommandsSection from '../components/sections/CommandsSection.vue'
@@ -267,8 +268,10 @@ async function reloadAfterConflict() {
   message.value = { text: 'Reloaded the latest saved version.', color: 'info' }
 }
 
-function startDownload(format: ImageFormat) {
+async function startDownload(format: ImageFormat) {
   if (!stored.value) return
+  // FR-017: the plain link bypasses the API client; log in first if the session expired.
+  if (!(await ensureSession())) return
   const link = document.createElement('a')
   link.href = api.imageUrl(stored.value.id, format)
   link.click()
