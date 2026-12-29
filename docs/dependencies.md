@@ -31,10 +31,9 @@ single maintainer, LIB-003). pyjwt (releases 2.14/2.15 in 2026-09) and cryptogra
 CouchDB is accessed via its documented HTTP API instead of a client library: the only
 async Python client, `aiocouch`, had no release within the last 12 months (LIB-002).
 
-PyYAML: last release 6.0.3 (2025-09); LIB-002 is met through ongoing commits, including a
-security fix (DoS via merge keys, 2026-06) that is not released yet. Relevant once user YAML is
-parsed (FR-014): limit the input size there. `ruamel.yaml` was not chosen: effectively a single
-maintainer (LIB-003).
+PyYAML: 6.0.5 or newer is required because user YAML is parsed (FR-014): 6.0.4 fixes a DoS via
+merge keys, 6.0.5 a DoS via long base-60 integers (CVE-2026-142207). The input size is limited as
+well. `ruamel.yaml` was not chosen: effectively a single maintainer (LIB-003).
 
 Vendored data: the cloud-init JSON schemas in `backend/app/schemas/` (cloud-init 25.1.4 from
 Debian 13), used under Apache-2.0 (cloud-init is dual-licensed GPL-3 / Apache-2.0); see
