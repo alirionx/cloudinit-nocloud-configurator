@@ -1,5 +1,9 @@
 # Builds the container image on every push to main and publishes it to GitHub Container
 # Registry as ghcr.io/<owner>/cloudinit-nocloud-configurator:main (plus an immutable sha tag).
+#
+# App release (DEP-015): if the version in frontend/package.json has no GitHub release
+# "v<version>" yet, the image also gets the tag <version> and the release is created. The tag of
+# a released version is never published again. To release the app, raise its version (FR-021).
 name: Docker image
 
 on:
@@ -7,13 +11,14 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# A newer push to main supersedes a running build.
+# One build after another: a running build may be publishing a release. Of several waiting
+# builds only the newest runs.
 concurrency:
   group: docker-image-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 env:
@@ -25,6 +30,26 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v7
+        with:
+          # Full history and tags for the commit list of the release notes.
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: App version to release (DEP-015)
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(jq -r .version frontend/package.json)"
+          release=false
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            # Fails on any error other than a missing release.
+            status="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${version}" --silent 2>&1)" \
+              || { grep -q 'HTTP 404' <<<"$status" || { echo "$status" >&2; exit 1; }; release=true; }
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "::notice::App version ${version}, release: ${release}"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -44,6 +69,7 @@ jobs:
           tags: |
             type=ref,event=branch
             type=sha,prefix=sha-
+            type=raw,value=${{ steps.version.outputs.version }},enable=${{ steps.version.outputs.release }}
           labels: |
             org.opencontainers.image.title=cloudinit-nocloud-configurator
             org.opencontainers.image.description=Web app to build cloud-init NoCloud seed drives (ISO / RAW / QCOW2)
@@ -59,3 +85,24 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Create GitHub release (DEP-015)
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          previous="$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || true)"
+          {
+            echo "Container image: \`${IMAGE}:${VERSION}\`"
+            echo
+            if [ -n "$previous" ]; then
+              echo "Changes since ${previous}:"
+              echo
+              git log --no-merges --format='- %s' "${previous}..HEAD"
+            else
+              echo "First release of the app with its own version."
+            fi
+          } > notes.md
+          gh release create "v${VERSION}" --title "cloudinit-nocloud-configurator ${VERSION}" \
+            --notes-file notes.md --target "$GITHUB_SHA" --latest

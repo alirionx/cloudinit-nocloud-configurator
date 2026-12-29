@@ -2,8 +2,9 @@ apiVersion: v2
 name: cloudinit-nocloud-configurator
 description: Web app to build cloud-init NoCloud seed drives (ISO / RAW / QCOW2) from a guided form with live YAML preview.
 type: application
-version: 0.2.1
-appVersion: "main"
+version: 0.3.0
+# Released app version (DEP-015) = default image tag (DEP-016).
+appVersion: "0.2.0"
 home: https://github.com/alirionx/cloudinit-nocloud-configurator
 sources:
   - https://github.com/alirionx/cloudinit-nocloud-configurator

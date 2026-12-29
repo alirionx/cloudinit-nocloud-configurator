@@ -78,6 +78,9 @@ at <http://localhost:8000/docs>. Configurations and users are stored with TinyDB
 `cloudinit-data`. The initial password is only used while no user exists: add users and change
 passwords under **Users** in the app. See [Login](#login) for all settings.
 
+`main` is the latest build; for a fixed version use a tag from the
+[releases](https://github.com/alirionx/cloudinit-nocloud-configurator/releases), e.g. `:0.2.0`.
+
 ### Stack with CouchDB (Docker Compose)
 
 ```sh
@@ -112,7 +115,7 @@ Helm chart from ghcr.io (also attached to each
 installed alongside and two app replicas:
 
 ```sh
-helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.2.1 \
+helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.3.0 \
   -n cloudinit --create-namespace \
   --set couchdb.enabled=true --set replicaCount=2
 ```
@@ -321,6 +324,8 @@ Contributions are welcome. The project is driven by a requirements specification
 - English everywhere: UI, API messages, logs, documentation and code comments.
 - Chart changes: run `deploy/generate-manifests.sh` and commit the result; bump `version` in
   `Chart.yaml` to publish a new chart release.
+- App changes: raise the app version (FR-021); the push to `main` then releases it. See
+  [deploy/README.md](deploy/README.md#releasing-the-app).
 
 Before opening a pull request, run the backend tests and lint, the frontend build and tests, and,
 for UI changes, the end-to-end tests.

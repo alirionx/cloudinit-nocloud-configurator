@@ -6,8 +6,9 @@ replicaCount: 1
 
 image:
   repository: ghcr.io/alirionx/cloudinit-nocloud-configurator
-  # -- Image tag. `main` is built on every push to main.
-  tag: main
+  # -- Image tag; empty: the app version of the chart (`appVersion`). `main` is the latest build
+  # of the main branch and changes with every push.
+  tag: ""
   pullPolicy: Always
 
 imagePullSecrets: []

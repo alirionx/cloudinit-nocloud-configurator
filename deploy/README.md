@@ -7,7 +7,8 @@ Two ways to deploy (section 8.4 of `docs/requirements.md`):
 | **Plain manifests** (`deploy/k8s/`) | Quick start with fixed defaults | TinyDB on a PersistentVolumeClaim, 1 replica |
 | **Helm chart** (`deploy/helm/cloudinit-nocloud-configurator`) | Everything else | TinyDB, CouchDB installed alongside, or an external CouchDB |
 
-The image is `ghcr.io/alirionx/cloudinit-nocloud-configurator:main`, built on every push to `main`.
+Both install a released version of the app: `ghcr.io/alirionx/cloudinit-nocloud-configurator:<version>`
+(DEP-015, DEP-016). The tag `main` is the latest build of the main branch.
 The containers run as non-root with a read-only root filesystem and need no special privileges.
 
 The app requires a login (FR-017). The initial user `admin` gets its password from a Secret; it is
@@ -59,7 +60,7 @@ to Helm, delete the namespace (or the resources) and install the chart.
 From ghcr.io (DEP-011), without cloning the repository:
 
 ```sh
-helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.2.1 \
+helm install cnc oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator --version 0.3.0 \
   -n cloudinit --create-namespace
 ```
 
@@ -67,12 +68,16 @@ The same chart is attached to each GitHub release (DEP-009):
 
 ```sh
 helm install cnc \
-  https://github.com/alirionx/cloudinit-nocloud-configurator/releases/download/chart-v0.2.1/cloudinit-nocloud-configurator-0.2.1.tgz \
+  https://github.com/alirionx/cloudinit-nocloud-configurator/releases/download/chart-v0.3.0/cloudinit-nocloud-configurator-0.3.0.tgz \
   -n cloudinit --create-namespace
 ```
 
-Released charts use the image tag `main`, i.e. the latest build of the main branch. For a
-reproducible installation pin the image: `--set image.tag=sha-<commit>` (R-10).
+A chart installs the app version in its `appVersion` (DEP-016); to get a newer app, upgrade to a newer
+chart version. `--set image.tag=<version>` selects another app version, `image.tag=main` always the
+latest build of the main branch.
+
+Charts up to 0.2.1 used the image tag `main` (R-10). When upgrading from them, do not use
+`--reuse-values`, which keeps that tag; use `--reset-then-reuse-values` instead.
 
 From the repository:
 
@@ -194,7 +199,7 @@ ingress:
 | Value | Default | Description |
 |---|---|---|
 | `replicaCount` | `1` | App replicas; > 1 only with CouchDB |
-| `image.repository` / `image.tag` | `ghcr.io/alirionx/cloudinit-nocloud-configurator` / `main` | |
+| `image.repository` / `image.tag` | `ghcr.io/alirionx/cloudinit-nocloud-configurator` / – | Empty tag: the app version of the chart (`appVersion`) |
 | `datastore.backend` | `tinydb` | `tinydb` or `couchdb` (external) |
 | `datastore.tinydb.persistence.*` | enabled, 1Gi | PVC for the TinyDB file (`existingClaim` possible) |
 | `datastore.couchdb.url` / `.existingSecret` | – | External CouchDB |
@@ -215,6 +220,14 @@ ingress:
 
 See `values.yaml` for all options.
 
+## Releasing the app
+
+`.github/workflows/docker-image.yml` builds the image on every push to `main` (tags `main` and
+`sha-<commit>`). If the app version has no release yet, it also publishes the image as `<version>`
+and creates the GitHub release `v<version>` (DEP-015). To release the app, raise its version
+(FR-021, see `CLAUDE.md`). To deliver the release with the chart, set `appVersion` in `Chart.yaml` to
+the same version and bump the chart `version`; both can be in the same push.
+
 ## Releasing the chart
 
 `.github/workflows/chart-release.yml` runs on every push to `main` that changes the chart. If the
@@ -229,6 +242,9 @@ release workflow) fails if the chart directory differs from the tag `chart-v<ver
 released version was changed without a bump (DEP-014). Run it locally before pushing chart
 changes; it needs the tags (`git fetch --tags`).
 
+`deploy/check-image.sh` (same workflows) fails if no image exists for `appVersion` (DEP-016). The
+chart release waits up to 20 minutes for the image, because the same push may release the app.
+
 The OCI package starts private: set its visibility to public once in the GitHub package settings
 (`charts/cloudinit-nocloud-configurator`), like the container image.
 
@@ -240,6 +256,9 @@ The manifests in `deploy/k8s/tinydb/` and `deploy/k8s/couchdb/` are rendered fro
 deploy/generate-manifests.sh          # after every chart change; commit the result
 deploy/generate-manifests.sh --check  # CI: fails if they are outdated
 ```
+
+Use the Helm version of the CI (see `.github/workflows/helm.yml`): Helm 4 renders additional blank
+lines, and the check then fails.
 
 ## Testing
 

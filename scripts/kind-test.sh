@@ -13,8 +13,9 @@
 #   3. Helm chart with an external CouchDB (existingSecret).
 #   4. TinyDB with 2 replicas is rejected.
 #
-# Requires: kind, kubectl, helm, docker, curl. The image is pulled from ghcr.io unless
-# IMAGE_REPOSITORY / IMAGE_TAG are set; set LOAD_LOCAL_IMAGE=1 to load a local image into kind.
+# Requires: kind, kubectl, helm, docker, curl. The image of the chart's app version (DEP-016) is
+# pulled from ghcr.io unless IMAGE_REPOSITORY / IMAGE_TAG are set; set LOAD_LOCAL_IMAGE=1 to load
+# a local image of that name into kind, e.g. before the app version is released.
 # The cluster is deleted at the end unless KEEP_CLUSTER=1.
 set -euo pipefail
 
@@ -23,7 +24,8 @@ cd "$(dirname "$0")/.."
 CLUSTER="${CLUSTER:-cnc-test}"
 CHART=deploy/helm/cloudinit-nocloud-configurator
 IMAGE_REPOSITORY="${IMAGE_REPOSITORY:-ghcr.io/alirionx/cloudinit-nocloud-configurator}"
-IMAGE_TAG="${IMAGE_TAG:-main}"
+APP_VERSION="$(helm show chart "$CHART" | awk '/^appVersion:/ {gsub(/"/, "", $2); print $2}')"
+IMAGE_TAG="${IMAGE_TAG:-$APP_VERSION}"
 PF_PID=""
 COOKIE=""
 AUTH_PASSWORD="kind-test-password"
@@ -97,7 +99,9 @@ kind create cluster --name "$CLUSTER" --wait 120s >/dev/null
 if [ "${LOAD_LOCAL_IMAGE:-0}" = 1 ]; then
   kind load docker-image "$IMAGE_REPOSITORY:$IMAGE_TAG" --name "$CLUSTER" >/dev/null
 fi
-IMAGE_SET=(--set "image.repository=$IMAGE_REPOSITORY" --set "image.tag=$IMAGE_TAG")
+IMAGE_SET=(--set "image.repository=$IMAGE_REPOSITORY")
+# Without an override, the chart itself has to pick the app version (DEP-016).
+[ "$IMAGE_TAG" = "$APP_VERSION" ] || IMAGE_SET+=(--set "image.tag=$IMAGE_TAG")
 [ "${LOAD_LOCAL_IMAGE:-0}" = 1 ] && IMAGE_SET+=(--set image.pullPolicy=IfNotPresent)
 
 # --- 1. Plain manifests ---
@@ -105,7 +109,8 @@ log "1. Plain manifests, TinyDB variant"
 NS=cloudinit-nocloud-configurator
 # apply_manifests <variant>: the committed manifests, or rendered the same way with a custom image.
 apply_manifests() {
-  if [ "$IMAGE_REPOSITORY:$IMAGE_TAG" = "ghcr.io/alirionx/cloudinit-nocloud-configurator:main" ]; then
+  if [ "$IMAGE_REPOSITORY:$IMAGE_TAG" = "ghcr.io/alirionx/cloudinit-nocloud-configurator:$APP_VERSION" ] \
+    && [ "${LOAD_LOCAL_IMAGE:-0}" != 1 ]; then
     kubectl apply -f "deploy/k8s/$1/" >/dev/null
   else
     local extra=()

@@ -67,6 +67,7 @@ jobs:
           {
             echo "version=$version"
             echo "tag=$tag"
+            echo "app_version=$(helm show chart "$CHART" | awk '/^appVersion:/ {gsub(/"/, "", $2); print $2}')"
             echo "registry=$registry"
             echo "ref=$registry/$name"
           } >> "$GITHUB_OUTPUT"
@@ -89,6 +90,11 @@ jobs:
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # The app version may be released by the same push (docker-image.yml).
+      - name: Wait for the image of the app version (DEP-016)
+        if: steps.version.outputs.publish == 'true'
+        run: deploy/check-image.sh --wait
 
       - name: Lint
         if: steps.version.outputs.publish == 'true'
@@ -118,6 +124,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           TAG: ${{ steps.version.outputs.tag }}
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
           REF: ${{ steps.version.outputs.ref }}
           FILE: ${{ steps.package.outputs.file }}
         run: |
@@ -137,11 +144,12 @@ jobs:
           helm install cnc ${base}/$(basename "$FILE") -n cloudinit --create-namespace
           \`\`\`
 
-          The chart uses the image \`ghcr.io/${GITHUB_REPOSITORY}:main\`. For a reproducible
-          installation pin it with \`--set image.tag=sha-${GITHUB_SHA::7}\` (R-10).
+          The chart installs the app version ${APP_VERSION}
+          (\`ghcr.io/${GITHUB_REPOSITORY}:${APP_VERSION}\`).
           See deploy/README.md for all options.
           NOTES
           gh release create "$TAG" "$FILE" "$FILE.sha256" \
+            --latest=false \
             --title "Helm chart ${VERSION}" \
             --notes-file notes.md \
             --target "$GITHUB_SHA"

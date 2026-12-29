@@ -15,7 +15,8 @@ Web app to build cloud-init **NoCloud** seed drives (ISO / RAW / QCOW2) from a g
 - **App version (FR-021):** every change to the app raises the version (semantic versioning; while below 1.0: minor for new
   features and breaking changes, patch for fixes and dependency updates). Set the same number with
   `npm version <x.y.z> --no-git-tag-version` in `frontend/`, `uv version <x.y.z>` in `backend/` and in `backend/app/main.py`;
-  a test fails if they differ. The chart version is independent (DEP-014).
+  a test fails if they differ. The push to `main` then releases the app (DEP-015). To deliver it with the chart, also set
+  `appVersion` and bump the chart `version` in `Chart.yaml`, then regenerate `deploy/k8s` (DEP-016).
 - **Dependencies** must meet the criteria in section 8.5 (LIB-001 to LIB-006) and be listed in `docs/dependencies.md` with purpose and license. Documented exceptions only (currently: TinyDB).
 - **Language:** English everywhere (UI, API messages, logs, docs, code comments) – NFR-014.
 - **License:** MIT – NFR-017.
@@ -106,12 +107,14 @@ Kubernetes (see `deploy/README.md`):
 helm lint deploy/helm/cloudinit-nocloud-configurator --strict
 deploy/generate-manifests.sh           # regenerate deploy/k8s after every chart change (DEP-007)
 deploy/generate-manifests.sh --check   # verify deploy/k8s is up to date
+deploy/check-image.sh                  # image for the chart's appVersion exists (DEP-016)
 deploy/check-chart-version.sh          # chart changed since tag chart-v<version>? then bump version (DEP-014)
 scripts/kind-test.sh                   # all variants in a throwaway kind cluster (needs kind, helm, kubectl)
 ```
 
 CI: `.github/workflows/docker-image.yml` builds the image on every push to `main` and pushes
-`ghcr.io/alirionx/cloudinit-nocloud-configurator:main` (plus `:sha-<commit>`);
+`ghcr.io/alirionx/cloudinit-nocloud-configurator:main` (plus `:sha-<commit>`); a new app version is also
+pushed as `:<version>` and released as `v<version>` (DEP-015);
 `.github/workflows/helm.yml` lints the chart and checks the generated manifests;
 `.github/workflows/chart-release.yml` publishes the chart as GitHub release `chart-v<version>` and
 pushes it to `oci://ghcr.io/alirionx/charts/cloudinit-nocloud-configurator` when the `version` in
