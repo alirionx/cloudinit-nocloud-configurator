@@ -12,6 +12,10 @@ Web app to build cloud-init **NoCloud** seed drives (ISO / RAW / QCOW2) from a g
 - **Acceptance criteria** (Given/When/Then) are the basis for tests. Every implemented criterion gets at least one automated test.
 - **Don't guess.** If a requirement is unclear or contradicts another, stop and ask. Record the question as a new `OQ-xx` in section 10 of the requirements.
 - **New features or changed behavior go into `docs/requirements.md` first:** new ID, bump the version, add a change history entry.
+- **App version (FR-021):** every change to the app raises the version (semantic versioning; while below 1.0: minor for new
+  features and breaking changes, patch for fixes and dependency updates). Set the same number with
+  `npm version <x.y.z> --no-git-tag-version` in `frontend/`, `uv version <x.y.z>` in `backend/` and in `backend/app/main.py`;
+  a test fails if they differ. The chart version is independent (DEP-014).
 - **Dependencies** must meet the criteria in section 8.5 (LIB-001 to LIB-006) and be listed in `docs/dependencies.md` with purpose and license. Documented exceptions only (currently: TinyDB).
 - **Language:** English everywhere (UI, API messages, logs, docs, code comments) – NFR-014.
 - **License:** MIT – NFR-017.

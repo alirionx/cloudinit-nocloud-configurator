@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { createConfiguration, uniqueName } from './helpers'
 
@@ -76,4 +77,16 @@ test('UI-02: a new configuration is started from the list', async ({ page }) => 
   await page.getByRole('main').getByRole('link', { name: 'New configuration' }).click()
   await expect(page).toHaveURL(/\/configurations\/new$/)
   await expect(page.getByLabel('Configuration name')).toHaveValue('New configuration')
+})
+
+test('FR-021: the bottom left of the navigation shows the app version', async ({ page }) => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }
+  for (const url of ['/', '/configurations/new']) {
+    await page.goto(url)
+    const label = page.getByRole('navigation', { name: 'Main navigation' }).getByText(`v${version}`, { exact: true })
+    await expect(label).toBeInViewport()
+    const box = (await label.boundingBox())!
+    expect(box.x).toBeLessThan(248)
+    expect(box.y + box.height).toBeGreaterThan(page.viewportSize()!.height - 40)
+  }
 })

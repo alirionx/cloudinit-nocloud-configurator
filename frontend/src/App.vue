@@ -9,6 +9,7 @@ import LoginDialog from './components/LoginDialog.vue'
 import { auth } from './composables/auth'
 import { useThemeSwitch } from './composables/theme'
 
+const version = __APP_VERSION__
 const { theme, toggle } = useThemeSwitch()
 const dark = computed(() => theme.global.current.value.dark)
 const route = useRoute()
@@ -45,7 +46,7 @@ function logOut() {
       </v-list>
 
       <template #append>
-        <v-list nav density="comfortable" class="px-3 pb-4">
+        <v-list nav density="comfortable" class="px-3 pb-1">
           <template v-if="auth.enabled && auth.username">
             <v-list-item
               :prepend-icon="UserRound"
@@ -64,6 +65,7 @@ function logOut() {
             @click="toggle"
           />
         </v-list>
+        <div class="app-version px-5 pb-3">v{{ version }}</div>
       </template>
     </v-navigation-drawer>
 
@@ -127,6 +129,10 @@ function logOut() {
 }
 .brand-subtitle {
   font-size: 0.75rem;
+  opacity: 0.75;
+}
+.app-version {
+  font-size: 0.7rem;
   opacity: 0.75;
 }
 .nav-heading {

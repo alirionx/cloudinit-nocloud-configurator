@@ -1,7 +1,7 @@
 # Requirements Specification: cloudinit-nocloud-configurator
 
 > **Status:** MVP implemented (steps 1–8)
-> **Version:** 0.29
+> **Version:** 0.30
 > **Last updated:** 2026-12-29
 > **Owner:** Daniel Quilitzsch
 
@@ -26,6 +26,7 @@
 | 0.13    | 2026-10-15 | App name set: cloudinit-nocloud-configurator | Claude |
 | 0.14    | 2026-10-15 | OQ-09 decided: Debian as target OS of the VMs; FR-007, FR-010, assumptions and R-06 updated | Claude |
 | 0.15    | 2026-10-15 | Problem statement (1.2) refined; NFR-015/NFR-016 on established, actively maintained open-source libraries added (criteria in 8.5); R-08 added; `genisoimage` removed | Claude |
+| 0.30    | 2026-12-29 | FR-021 added and implemented: the navigation shows the app version (requested by the product owner; version only, no commit); every future change to the app raises the version; app version 0.2.0 | Claude |
 | 0.29    | 2026-12-29 | Python 3.14 instead of 3.13 (sections 8.1 and 8.2), decided by the product owner during the dependency update (NFR-016) | Claude |
 | 0.28    | 2026-11-28 | DEP-014 added: CI fails when the chart changed without a version bump (the OIDC chart was not released because 0.2.0 was already published); DEP-009 changed: the release workflow fails instead of skipping in that case; chart version 0.2.1; non-standard `license` field removed from `Chart.yaml` (DEP-008) | Claude |
 | 0.27    | 2026-11-28 | OQ-06 extended by the product owner: sign-in with an OpenID Connect provider in addition to the local users (FR-020, implemented), configured via environment variables, optional allowed groups, no user records for OIDC users, local login always available. Added: FR-020, DEP-013, R-12, R-13, `PUBLIC_URL` and `OIDC_*` in section 8.6; FR-017 logout answers with an optional end-session URL; data model, UI-03 and out of scope updated | Claude |
@@ -474,6 +475,19 @@ All logged-in users are equal: there are no roles, and every user sees and edits
 - **Clarifications (v0.27):** In the login dialog for an expired session (FR-017), the OpenID Connect sign-in runs in a popup that returns to `/oidc-done`, reports to the main window and closes, so unsaved changes are kept; a blocked or closed popup is reported. Only the allowed groups are stored in the session (none without `OIDC_ALLOWED_GROUPS`). Dependency: pyjwt with cryptography (`docs/dependencies.md`). Implemented in `backend/app/auth/oidc.py`, `backend/app/api/auth.py`; tests against an in-process provider (`tests/auth/test_oidc.py`) and Dex v2.46 in Docker (`tests/auth/test_oidc_dex.py`).
 - **Dependencies:** FR-017, NFR-018, DEP-013
 
+#### FR-021: Show the app version
+- **Priority:** Should
+- **Status:** Implemented (v0.30)
+- **User story:** As a user, I want to see the version of the app so that I can name it, e.g. in a bug report.
+- **Description:**
+  - The navigation sidebar shows the version in small text at the bottom left, e.g. `v0.1.0`. The login page (UI-03) has no navigation and does not show it.
+  - The version is taken from `frontend/package.json` at build time. It is the same as in `backend/pyproject.toml` and in the OpenAPI document (NFR-010); all three are raised together.
+  - Every change to the app raises the version (semantic versioning; while below 1.0: minor for new features and breaking changes, patch for fixes and dependency updates). Changes to documentation, tests or CI only do not. The Helm chart has its own version (DEP-014).
+- **Acceptance criteria:**
+  - [x] Given I am logged in, when I open any page, then the bottom left of the navigation shows the version from `frontend/package.json`.
+  - [x] Given the repository, when the tests run, then they fail if the versions of frontend, backend and OpenAPI document differ.
+- **Dependencies:** NFR-010
+
 ---
 
 ## 5. Non-functional Requirements
@@ -706,7 +720,7 @@ Every dependency (Python, JavaScript, system packages in the container) must mee
 |---------|---------------------------|-------------|
 | MVP (v1.0) | All requirements with priority **Must**: FR-001 to FR-016; NFR-001 to NFR-005, NFR-007, NFR-009, NFR-010, NFR-012, NFR-014, NFR-015, NFR-017; DS-001, DS-002, DS-004, DS-006, DS-007; DEP-001 to DEP-005 | _not set_ |
 | v1.1 | Remaining **Should** and **Could** requirements: NFR-006, NFR-008, NFR-011, NFR-013, NFR-016; DS-003, DS-005, DS-008; DEP-006 to DEP-008 (earlier where cheap to include) | _not set_ |
-| v1.2 | Authentication: FR-017 to FR-020, NFR-018, NFR-019, DS-009, DEP-012, DEP-013; DEP-014 | _not set_ |
+| v1.2 | Authentication: FR-017 to FR-020, NFR-018, NFR-019, DS-009, DEP-012, DEP-013; DEP-014; FR-021 | _not set_ |
 
 _Note: FR-015 relies on DS-003 for conflict detection. DS-003 (and NFR-008) are implemented in the MVP (v0.17), so the 409 acceptance criterion is not deferred._
 
