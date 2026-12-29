@@ -36,7 +36,7 @@ def _check_public_key(value: str) -> str:
         blob = base64.b64decode(parts[1], validate=True)
         (length,) = struct.unpack(">I", blob[:4])
         embedded_type = blob[4 : 4 + length].decode("ascii")
-    except (binascii.Error, ValueError, struct.error, UnicodeDecodeError):
+    except binascii.Error, ValueError, struct.error, UnicodeDecodeError:
         raise ValueError(f"{message}; the key data is not valid") from None
     if embedded_type != parts[0]:
         raise ValueError(f"{message}; the key data does not match the type '{parts[0]}'")

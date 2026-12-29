@@ -27,5 +27,5 @@ couplings:
 
 notes:
   - "The tests need Docker, xorriso, mtools, dosfstools and qemu-utils on the host (README)"
-  - "docs/requirements.md (sections 8.1, 8.2) sets Python 3.13: propose a newer minor as a decision; it needs a change there first"
+  - "docs/requirements.md (sections 8.1, 8.2) sets Python 3.14: propose a newer minor as a decision; it needs a change there first"
   - "Adding, replacing or removing a direct dependency needs the criteria LIB-001 to LIB-006 (docs/requirements.md section 8.5) and an entry in docs/dependencies.md"

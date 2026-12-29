@@ -36,7 +36,7 @@ class CouchDBConnection:
             base_url=url.rstrip("/"), auth=(user, password), timeout=timeout
         )
 
-    def repository(self, database: str) -> "CouchDBRepository":
+    def repository(self, database: str) -> CouchDBRepository:
         return CouchDBRepository(self, database)
 
     async def close(self) -> None:

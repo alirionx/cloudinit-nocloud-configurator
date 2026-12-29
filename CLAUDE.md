@@ -18,11 +18,11 @@ Web app to build cloud-init **NoCloud** seed drives (ISO / RAW / QCOW2) from a g
 
 ## Stack (see requirements section 8)
 
-- Backend: Python 3.13, FastAPI, Pydantic model as single source of truth (FR-004); YAML is rendered in the backend only.
+- Backend: Python 3.14, FastAPI, Pydantic model as single source of truth (FR-004); YAML is rendered in the backend only.
 - Frontend: Vue 3 + Vite, served as static files by FastAPI.
 - Datastore: repository interface with TinyDB (dev, default) and CouchDB (prod), selected via `DATASTORE_BACKEND` (section 8.3). Contract tests run against both (DS-007).
 - Image generation without root or mounts: `xorriso`, `mkfs.vfat` + `mtools`, `qemu-img` (NFR-002).
-- Container: Docker multi-stage build, `python:3.13-alpine` (fallback `python:3.13-slim`), non-root.
+- Container: Docker multi-stage build, `python:3.14-alpine` (fallback `python:3.14-slim`), non-root.
 - Kubernetes: manifests in `deploy/k8s/` generated from the Helm chart in `deploy/helm/` (section 8.4).
 
 ## Suggested repository layout
@@ -52,7 +52,7 @@ Work in small, reviewable steps. Plan first, then implement step by step:
 
 ## Commands
 
-Backend (Python 3.13, managed with [uv](https://docs.astral.sh/uv/)), run in `backend/`:
+Backend (Python 3.14, managed with [uv](https://docs.astral.sh/uv/)), run in `backend/`:
 
 ```sh
 uv sync                                    # install dependencies from uv.lock

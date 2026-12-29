@@ -200,7 +200,7 @@ All endpoints, models and validation rules are documented at `/docs` (Swagger UI
 
 | Area | Technology | Why |
 |---|---|---|
-| Backend | Python 3.13, [FastAPI](https://fastapi.tiangolo.com) | Typed REST API with OpenAPI docs for free; Python is the language of cloud-init itself |
+| Backend | Python 3.14, [FastAPI](https://fastapi.tiangolo.com) | Typed REST API with OpenAPI docs for free; Python is the language of cloud-init itself |
 | Model and validation | [Pydantic](https://docs.pydantic.dev) | One model is the single source of truth for form, API and YAML; field-level errors |
 | YAML | PyYAML | Rendering and parsing happen only in the backend, so form, API and download always produce the same files |
 | Schema checks | [jsonschema](https://python-jsonschema.readthedocs.io) with the official cloud-init schemas | Catches what cloud-init would reject or ignore |
@@ -209,7 +209,7 @@ All endpoints, models and validation rules are documented at `/docs` (Swagger UI
 | Datastore | [TinyDB](https://tinydb.readthedocs.io) or [CouchDB](https://couchdb.apache.org) behind a repository interface | TinyDB needs nothing for single instances; CouchDB allows several replicas; the same contract tests run against both |
 | Frontend | [Vue 3](https://vuejs.org), [Vite](https://vite.dev), TypeScript | Lightweight, fast builds; served as static files by FastAPI (one container) |
 | UI | [Vuetify](https://vuetifyjs.com), [CodeMirror 6](https://codemirror.net), [Lucide](https://lucide.dev) icons, Inter font | Accessible components with light/dark themes; code editor with syntax highlighting; everything bundled, no CDN |
-| Container | Multi-stage Docker build on `python:3.13-alpine` | Small image, non-root user, read-only root filesystem |
+| Container | Multi-stage Docker build on `python:3.14-alpine` | Small image, non-root user, read-only root filesystem |
 | Kubernetes | Helm chart, generated manifests | One chart for all variants; the plain manifests are rendered from it, so both stay in sync |
 | Tests | pytest, Vitest, Playwright, axe-core, kind, QEMU | From unit tests to real browser tests and booting a Debian VM with the generated seed |
 
@@ -220,7 +220,7 @@ All dependencies are open source and actively maintained; see
 
 ### Prerequisites
 
-- Python 3.13 and [uv](https://docs.astral.sh/uv/) (`uv` can install Python 3.13 for you)
+- Python 3.14 and [uv](https://docs.astral.sh/uv/) (`uv` can install Python 3.14 for you)
 - Node.js 26 (e.g. `nvm install 26`)
 - For seed images and password hashing:
   `sudo apt install xorriso mtools dosfstools qemu-utils openssl` (Debian/Ubuntu)

@@ -9,7 +9,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # Stage 2: resolve Python dependencies from the lock file into a virtualenv.
-FROM python:3.13-alpine AS backend
+FROM python:3.14-alpine AS backend
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -20,7 +20,7 @@ COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
 # Stage 3: runtime image.
-FROM python:3.13-alpine
+FROM python:3.14-alpine
 # Image tools for seed drive generation without root or mounts (NFR-002, FR-002)
 # and openssl for SHA-512-crypt password hashing (FR-010).
 RUN apk upgrade --no-cache \

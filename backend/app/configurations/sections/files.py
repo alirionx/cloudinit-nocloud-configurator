@@ -64,7 +64,7 @@ class WriteFile(Section):
         if self.encoding == "b64":
             try:
                 base64.b64decode(self.content, validate=True)
-            except (binascii.Error, ValueError):
+            except binascii.Error, ValueError:
                 raise ValueError("content is not valid Base64") from None
         return self
 

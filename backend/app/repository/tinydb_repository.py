@@ -38,7 +38,7 @@ class TinyDBFile:
         self._db = TinyDB(path, encoding="utf-8")
         self._lock = threading.Lock()
 
-    def repository(self, table: str) -> "TinyDBRepository":
+    def repository(self, table: str) -> TinyDBRepository:
         return TinyDBRepository(self, table)
 
     async def run[T](self, func: Callable[..., T], *args: Any) -> T:

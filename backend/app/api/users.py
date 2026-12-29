@@ -35,7 +35,7 @@ class UserResponse(BaseModel):
     modified_at: datetime
 
     @classmethod
-    def of(cls, user: User) -> "UserResponse":
+    def of(cls, user: User) -> UserResponse:
         return cls(username=user.username, created_at=user.created_at, modified_at=user.modified_at)
 
 

@@ -66,13 +66,13 @@ class Flow:
         return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
 
     @classmethod
-    def decode(cls, value: str | None) -> "Flow | None":
+    def decode(cls, value: str | None) -> Flow | None:
         if not value or len(value) > MAX_COOKIE_VALUE:
             return None
         try:
             data = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
             fields = (data["s"], data["n"], data["v"], data["r"])
-        except (ValueError, KeyError, TypeError):
+        except ValueError, KeyError, TypeError:
             return None
         if not all(isinstance(field, str) and field for field in fields):
             return None

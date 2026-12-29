@@ -101,7 +101,7 @@ distributed with the application.
 
 | Component | Purpose | License | Source |
 |-----------|---------|---------|--------|
-| `python:3.13-alpine` | Runtime base image | PSF-2.0 (Python), MIT (Alpine base) | Docker Official Images |
+| `python:3.14-alpine` | Runtime base image | PSF-2.0 (Python), MIT (Alpine base) | Docker Official Images |
 | `node:26-alpine` | Frontend build stage only, not in the final image (Node 26 LTS from 2026-10-28, supported until 2029-04-30) | MIT | Docker Official Images |
 | openssl | SHA-512-crypt password hashing via `openssl passwd -6` (FR-010) | Apache-2.0 | Alpine repository (OpenSSL project) |
 | `debian:stable` | Tests only: manual validation with the `cloud-init schema` CLI | Various (DFSG) | Docker Official Images |

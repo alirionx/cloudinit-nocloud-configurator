@@ -1,8 +1,8 @@
 # Requirements Specification: cloudinit-nocloud-configurator
 
 > **Status:** MVP implemented (steps 1–8)
-> **Version:** 0.28
-> **Last updated:** 2026-11-28
+> **Version:** 0.29
+> **Last updated:** 2026-12-29
 > **Owner:** Daniel Quilitzsch
 
 ---
@@ -26,6 +26,7 @@
 | 0.13    | 2026-10-15 | App name set: cloudinit-nocloud-configurator | Claude |
 | 0.14    | 2026-10-15 | OQ-09 decided: Debian as target OS of the VMs; FR-007, FR-010, assumptions and R-06 updated | Claude |
 | 0.15    | 2026-10-15 | Problem statement (1.2) refined; NFR-015/NFR-016 on established, actively maintained open-source libraries added (criteria in 8.5); R-08 added; `genisoimage` removed | Claude |
+| 0.29    | 2026-12-29 | Python 3.14 instead of 3.13 (sections 8.1 and 8.2), decided by the product owner during the dependency update (NFR-016) | Claude |
 | 0.28    | 2026-11-28 | DEP-014 added: CI fails when the chart changed without a version bump (the OIDC chart was not released because 0.2.0 was already published); DEP-009 changed: the release workflow fails instead of skipping in that case; chart version 0.2.1; non-standard `license` field removed from `Chart.yaml` (DEP-008) | Claude |
 | 0.27    | 2026-11-28 | OQ-06 extended by the product owner: sign-in with an OpenID Connect provider in addition to the local users (FR-020, implemented), configured via environment variables, optional allowed groups, no user records for OIDC users, local login always available. Added: FR-020, DEP-013, R-12, R-13, `PUBLIC_URL` and `OIDC_*` in section 8.6; FR-017 logout answers with an optional end-session URL; data model, UI-03 and out of scope updated | Claude |
 | 0.26    | 2026-11-28 | OQ-06 revised by the product owner: optional login with username and password, no roles. Added and implemented: login and sessions (FR-017), user management (FR-018), initial user and switch (FR-019), UI-03, UI-04, NFR-018, NFR-019, DS-009, DEP-012, section 8.6, R-11; out of scope, assumptions, data model, NFR-012 and R-03 updated | Claude |
@@ -538,7 +539,7 @@ _Generated images are not a persistent entity; they are created on every downloa
 ### 8.1 Technology Stack
 | Topic | Decision | Rationale |
 |-------|----------|-----------|
-| Backend | **Python 3.13 with FastAPI** | Requirement; modern, typed API with automatic OpenAPI docs |
+| Backend | **Python 3.14 with FastAPI** | Requirement; modern, typed API with automatic OpenAPI docs |
 | Frontend | **Vue.js** (version 3, built with Vite) | Requirement |
 | Frontend delivery | The built frontend (static files) is **served by FastAPI** | One container, one deployment, no CORS issues |
 | Datastore | **Document-based, swappable:** TinyDB (local/development) or CouchDB (production), selected via environment variable | Lightweight for dev, scalable for prod; see section 8.3 |
@@ -551,7 +552,7 @@ _Generated images are not a persistent entity; they are created on every downloa
 |-------|----------|
 | Build | **Docker multi-stage build**: stage 1 builds the Vue frontend (Node), stage 2 contains the Python runtime, backend and built frontend. Node is not included in the final image. |
 | Name | `cloudinit-nocloud-configurator`, used consistently for container image, Helm chart, Kubernetes resources and repository |
-| Base image | **Alpine** (`python:3.13-alpine`) as the preferred, lightweight base image of the app container. Only if required tools or Python packages do not run reliably on Alpine (musl): **Debian slim** (`python:3.13-slim`). The image tools (`xorriso`, `dosfstools`, `mtools`, `qemu-img`) must be available as packages in the chosen base image. |
+| Base image | **Alpine** (`python:3.14-alpine`) as the preferred, lightweight base image of the app container. Only if required tools or Python packages do not run reliably on Alpine (musl): **Debian slim** (`python:3.14-slim`). The image tools (`xorriso`, `dosfstools`, `mtools`, `qemu-img`) must be available as packages in the chosen base image. |
 | Target platform | Kubernetes; additionally runnable locally via `docker run` or Docker Compose |
 | Deployment artifacts | Kubernetes manifests for the default setup and a Helm chart for customized deployments, see section 8.4 |
 

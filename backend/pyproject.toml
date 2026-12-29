@@ -3,7 +3,7 @@ name = "cloudinit-nocloud-configurator"
 version = "0.1.0"
 description = "Web app to build cloud-init NoCloud seed drives"
 license = "MIT"
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 dependencies = [
     "anyio>=4.16.0",
     "fastapi>=0.168.5",
@@ -28,7 +28,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py313"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM"]
