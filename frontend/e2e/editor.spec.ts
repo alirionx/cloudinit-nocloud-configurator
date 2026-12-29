@@ -123,6 +123,8 @@ test('FR-003: the download offers ISO, RAW and QCOW2 with matching file names', 
     await page.getByRole('listitem').filter({ hasText: format }).first().click()
     const download = await downloadPromise
     expect(download.suggestedFilename()).toBe(`download-test-cidata${extension}`)
+    // Vuetify ignores clicks on the menu button for 50 ms after the menu starts to close.
+    await expect(page.getByRole('list', { name: 'Image format' })).toBeHidden()
   }
 })
 
