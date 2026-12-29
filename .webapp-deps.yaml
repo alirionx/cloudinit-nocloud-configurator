@@ -1,0 +1,31 @@
+# .webapp-deps.yaml - configuration of the webapp-deps skill for this repository
+# (https://github.com/alirionx/webapp-deps). Fields that are not listed use its defaults:
+# 3 days minimum release age, automatic patch updates, commits on the current branch, no push.
+
+version: 1
+
+commitPrefix: "NFR-016:"
+
+# Each entry runs in a fresh shell in the repository root; together about 2.5 minutes.
+tests:
+  - cd backend && uv run --locked ruff check . && uv run --locked ruff format --check .
+  # Without the two variables, the CouchDB and Dex tests are skipped silently if Docker is missing.
+  - cd backend && COUCHDB_TEST_REQUIRED=1 DEX_TEST_REQUIRED=1 uv run --locked pytest
+  - cd frontend && npm run build
+  - cd frontend && npm test
+  # Needs the build above.
+  - cd frontend && npm run test:e2e
+  # Builds the app image: the only check of the Dockerfile and of the Python packages on Alpine.
+  - scripts/smoke-test.sh
+
+docs:
+  - docs/dependencies.md # purpose and license of every direct dependency (LIB-006)
+
+couplings:
+  - "Python version: requires-python and ruff target-version in backend/pyproject.toml and both python images in the Dockerfile stay on the same minor"
+  - "Node.js major: engines.node and @types/node in frontend/package.json and the node image in the Dockerfile move together"
+
+notes:
+  - "The tests need Docker, xorriso, mtools, dosfstools and qemu-utils on the host (README)"
+  - "docs/requirements.md (sections 8.1, 8.2) sets Python 3.13: propose a newer minor as a decision; it needs a change there first"
+  - "Adding, replacing or removing a direct dependency needs the criteria LIB-001 to LIB-006 (docs/requirements.md section 8.5) and an entry in docs/dependencies.md"

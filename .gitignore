@@ -19,3 +19,6 @@ data/
 
 # Local compose settings (credentials)
 .env
+
+# Dependency report of the webapp-deps skill (local only)
+.webapp-deps-report.md
